@@ -1,0 +1,22 @@
+{
+  "pi05_base/trossen": {
+    "sha256": "417c7dc8ee9598b28dc2f0b545e371338be9f4611b255975ba7ea07eb21e46c1",
+    "url": "https://storage.googleapis.com/openpi-assets/checkpoints/pi05_base/assets/trossen/norm_stats.json?generation=1757354310095901"
+  },
+  "pi05_libero": {
+    "sha256": "b3a44bb2810436fb62917decaea58bd4d9110255df527dea21e8fd40c960bd84",
+    "url": "https://storage.googleapis.com/openpi-assets/checkpoints/pi05_libero/assets/physical-intelligence/libero/norm_stats.json?generation=1757354341826612"
+  },
+  "pi0_aloha_pen_uncap": {
+    "sha256": "a00d37c6f90ef73c36d6910d62c9800bac49c07f34681c96f995ab56d9231d91",
+    "url": "https://storage.googleapis.com/openpi-assets/checkpoints/pi0_aloha_pen_uncap/assets/trossen/norm_stats.json?generation=1748456806327898"
+  },
+  "pi0_aloha_sim": {
+    "sha256": "ee0bab07a3401239ca5075ea82b38ebaa2375c9dadb5e8458c275e0a4ef10c4d",
+    "url": "https://storage.googleapis.com/openpi-assets/checkpoints/pi0_aloha_sim/assets/lerobot/aloha_sim_transfer_cube_human/norm_stats.json?generation=1748456809035630"
+  },
+  "pi0_libero": {
+    "sha256": "dae37d79a22108af83df9189c6710a3ec8e077d65b28e34bdf1da724e5ae30f1",
+    "url": "https://storage.googleapis.com/openpi-assets/checkpoints/pi0_libero/assets/physical-intelligence/libero/norm_stats.json?generation=1748456806752855"
+  }
+}

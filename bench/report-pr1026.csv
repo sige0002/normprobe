@@ -1,0 +1,11 @@
+asset,key,data_width,stats_width,scalars,pr_result,pr_outside_fraction,normprobe_outside_count,normprobe_abs_z_gt_3
+pi0_aloha_sim,state,14,32,280000,WARNING,,6147,1142
+pi0_aloha_sim,actions,14,32,14000000,WARNING,,1353116,54721
+pi0_aloha_pen_uncap,state,14,32,280000,WARNING,,,3464
+pi0_aloha_pen_uncap,actions,14,32,14000000,WARNING,,,4547807
+pi05_base,state,14,14,280000,WARNING,0.06969285714285714,19514,4263
+pi05_base,actions,14,14,14000000,WARNING,0.37107542857142856,5195056,4513033
+pi0_aloha_sim_prefix14,state,14,14,280000,PASS,0.02195357142857143,6147,1142
+pi0_aloha_sim_prefix14,actions,14,14,14000000,WARNING,0.09665114285714285,1353116,54721
+pi0_aloha_pen_uncap_prefix14,state,14,14,280000,WARNING,,,3464
+pi0_aloha_pen_uncap_prefix14,actions,14,14,14000000,WARNING,,,4547807

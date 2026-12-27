@@ -1,11 +1,12 @@
 """Compare OpenPI normalization with the numerical rows in a LeRobot dataset."""
 
+from .inspect import inspect_assets
 from .profiles import PRESETS, Profile
 from .reader import Local, Rows, batches
 from .remote import Hub
 from .stats import Stats
 
-__all__ = ["PRESETS", "Hub", "Local", "Profile", "calculate", "differences"]
+__all__ = ["PRESETS", "Hub", "Local", "Profile", "calculate", "differences", "inspect_assets"]
 
 
 def calculate(

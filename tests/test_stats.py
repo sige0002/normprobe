@@ -336,3 +336,238 @@ def test_quantile_limit_without_file(tmp_path):
     assert main(args + ["0", "--audit-mib", "0"]) == 2
     assert main(args + ["1000"]) == 0
     assert dst.exists()
+
+
+def _asset(width=2, q=True):
+    pair = {
+        "mean": [0.0, 2.0] + [0.0] * (width - 2),
+        "std": [1.0, 0.0] + [0.0] * (width - 2),
+        "q01": [0.0, 0.0] + [0.0] * (width - 2) if q else None,
+        "q99": [10.0, 4.0] + [0.0] * (width - 2) if q else None,
+    }
+    return {"norm_stats": {"state": pair, "actions": deepcopy(pair)}}
+
+
+def test_inspect_assets_matches_explicit_windows(tmp_path):
+    from normprobe import inspect_assets
+
+    raw = np.array([[0, 10, 20], [10, 20, 20], [20, 20, 20], [30, 40, 40]])
+    transformed = np.stack([raw - np.arange(4)[:, None], raw / 10], axis=2)
+    orig = _asset(32)
+    other = _asset(q=False)
+    report = inspect_assets(
+        build(tmp_path), P, {"pi": orig, "other": other}, normalization="zscore"
+    )
+    o = report["assets"]["pi"]
+    assert o["state"]["observed_span_le_epsilon"] == [1]
+    assert o["actions"]["scale_le_epsilon"] == [1]
+    assert o["actions"]["ignored_zero_axes"] == 30
+    expected = (transformed - [0, 2]) / np.array([1 + 1e-6, 1e-6])
+    mask = np.abs(expected) > 3
+    assert o["actions"]["beyond"] == mask.sum()
+    assert o["actions"]["beyond_by_offset"] == mask.sum(axis=(0, 2)).tolist()
+    peak = o["actions"]["axes"][0]["peak"]
+    assert (
+        peak["episode_index"],
+        peak["frame_index"],
+        peak["offset"],
+        peak["source_frame_index"],
+    ) == (1, 0, 1, 1)
+    np.testing.assert_allclose(peak["normalized"], expected[3, 1, 0])
+    assert report["assets"]["other"]["actions"]["outside_quantiles"] is None
+    assert report["padded_actions"] == 4 and report["discarded_anchors"] == 1
+    assert orig == _asset(32)
+    q = inspect_assets(Local(tmp_path), P, {"x": orig}, normalization="quantile")
+    ref = (transformed / np.array([10 + 1e-6, 4 + 1e-6])) * 2 - 1
+    assert q["assets"]["x"]["actions"]["beyond"] == (np.abs(ref) > 1).sum()
+    assert q["assets"]["x"]["actions"]["outside_quantiles"] == (transformed > [10, 4]).sum()
+
+
+def test_checkpoint_guardrails(tmp_path):
+    from normprobe import inspect_assets
+
+    source = build(tmp_path)
+    for key, value in [
+        ("std", [1, -1]),
+        ("std", [True, 1]),
+        ("std", [1, 1, 2]),
+        ("mean", [0]),
+        ("mean", [1, 2, 0]),
+        ("q01", None),
+        ("q01", [20, 20]),
+        ("q99", [0, float("inf")]),
+    ]:
+        bad = _asset()
+        bad["norm_stats"]["actions"][key] = value
+        with pytest.raises(ValueError):
+            inspect_assets(source, P, {"bad": bad}, normalization="zscore")
+    for doc in [{}, {"x": {}}, {"x": _asset(q=False)}]:
+        with pytest.raises(ValueError):
+            inspect_assets(source, P, doc, normalization="quantile")
+    with pytest.raises(ValueError, match="Custom profiles"):
+        inspect_assets(source, P, {"test": _asset()})
+
+
+def test_read_only_cli(tmp_path):
+    build(tmp_path)
+    path = tmp_path / "original.json"
+    path.write_text(json.dumps(_asset(32)))
+    args = [
+        str(tmp_path),
+        "--profile",
+        "custom",
+        "--batch-size",
+        "2",
+        "--horizon",
+        "3",
+        "--delta",
+        "0",
+        "--normalization",
+        "quantile",
+    ]
+    dest = tmp_path / "details.json"
+    assert main(args) == 2
+    args.extend(["--inspect", str(path)])
+    assert main(args + ["--report", str(dest)]) == 0
+    assert json.loads(dest.read_text())["assets"][str(path)]["actions"]["stored_width"] == 32
+    assert main(args + ["--report", str(dest)]) == 2
+    assert main(args + ["-o", str(tmp_path / "unsafe.json")]) == 2
+    assert not (tmp_path / "unsafe.json").exists()
+    assert main(args + ["--check", str(path)]) == 2
+    assert main(args + ["--inspect", str(path)]) == 2
+    assert json.loads(path.read_text()) == _asset(32)
+
+
+def test_aloha_inspection_applies_normalization_before_float32_collation(tmp_path):
+    from normprobe import inspect_assets
+
+    # A real gripper value from row 5600 of the simulated transfer dataset.
+    # At a deliberately chosen q01 the float32 cast hides the excursion.
+    command = 0.19392669200897217
+    before = command * (1.4910 + 0.6213) - 0.6213 - 0.5476
+    boundary = float(np.float32(before))
+    assert before < boundary
+    vectors = np.full((5, 14), command, dtype=np.float32)
+    profile = Profile("custom", 3, 2, (), True)
+    data = build(
+        tmp_path,
+        bad={key: pa.array(vectors.tolist(), type=pa.list_(pa.float32(), 14)) for key in COLS},
+    )
+    path = tmp_path / "meta/info.json"
+    info = json.loads(path.read_text())
+    for spec in info["features"].values():
+        spec["shape"] = [14]
+    path.write_text(json.dumps(info))
+    asset = _asset(14)
+    pair = asset["norm_stats"]["actions"]
+    pair["q01"][6], pair["q99"][6] = boundary, 2.0
+    audit = inspect_assets(data, profile, {"case": asset}, normalization="quantile")
+    grip = audit["assets"]["case"]["actions"]["axes"][6]
+    assert grip["peak"]["value"] == before
+    assert grip["beyond"] == grip["outside_quantiles"] == 12
+    _, actions = profile.transform(vectors, vectors[:, None, :])
+    assert actions.dtype == np.float32
+    assert float(actions[0, 0, 6]) == boundary
+
+
+def test_inspection_discloses_entire_omitted_episode(tmp_path, capsys):
+    from normprobe import inspect_assets
+
+    source = build(tmp_path)
+    profile = Profile("custom", 2, 3, ())
+    result = inspect_assets(source, profile, {"stats": _asset()}, normalization="zscore")
+    assert result["discarded_anchors"] == 2
+    assert result["episodes_without_anchors"] == [1]
+    asset = tmp_path / "stats.json"
+    asset.write_text(json.dumps(_asset()))
+    code = main(
+        [
+            str(tmp_path),
+            "--profile",
+            "custom",
+            "--horizon",
+            "2",
+            "--batch-size",
+            "3",
+            "--delta",
+            "none",
+            "--normalization",
+            "zscore",
+            "--inspect",
+            str(asset),
+        ]
+    )
+    assert code == 0
+    text = capsys.readouterr().out
+    assert "2 excluded by drop_last" in text
+    assert "episodes with no training anchors · [1]" in text
+
+
+@pytest.mark.parametrize("batch_size", [16, 500, 1600])
+def test_openpi_native_uses_local_numpy_bin_edges_including_collapsed_cells(batch_size):
+    from normprobe.stats import BINS
+
+    rng = np.random.default_rng(76)
+    stats = Stats("openpi-native")
+    for i in range(4):
+        data = rng.standard_normal((batch_size, 3)).astype(np.float32)
+        data[:, 1] = np.float32(1.0)
+        data[:, 2] = np.float32(2.0)
+        data[0, 1] = np.nextafter(np.float32(1.0), np.float32(2.0))
+        data[0, 0] = np.float32(20 * (i + 1))
+        stats.update(data)
+        for axis, col in enumerate(data.T):
+            if i == 0:
+                expected = np.linspace(col.min() - 1e-10, col.max() + 1e-10, BINS + 1)
+            else:
+                expected = np.linspace(stats.low[axis], stats.high[axis], BINS + 1)
+            assert stats.edges[axis].dtype == expected.dtype
+            np.testing.assert_array_equal(stats.edges[axis], expected)
+            from normprobe.stats import _bin_counts
+
+            np.testing.assert_array_equal(
+                _bin_counts(col, expected), np.histogram(col, bins=expected)[0]
+            )
+    doc, _ = stats.finish()
+    assert len(doc["q01"]) == 3
+
+
+def test_openpi_native_report_marks_estimator(tmp_path):
+    stats, report = calculate(build(tmp_path), P, estimator="openpi-native")
+    assert report["estimator"] == "openpi-native"
+    assert set(stats["norm_stats"]) == {"actions", "state"}
+
+
+def test_mix_local_and_public_in_one_pass(monkeypatch, tmp_path, capsys):
+    build(tmp_path)
+    name = "pi0_aloha_sim"
+    local = tmp_path / "stats.json"
+    local.write_text(json.dumps(_asset(32)))
+    monkeypatch.setattr(
+        "normprobe.cli.fetch", lambda key: (_asset(32), {"bytes": 831, "name": key})
+    )
+    dst = tmp_path / "inspection.json"
+    args = [
+        str(tmp_path),
+        "--profile",
+        "custom",
+        "--horizon",
+        "3",
+        "--batch-size",
+        "2",
+        "--delta",
+        "none",
+        "--normalization",
+        "zscore",
+        "--checkpoint",
+        name,
+        "--inspect",
+        str(local),
+        "--report",
+        str(dst),
+    ]
+    assert main(args) == 0
+    d = json.loads(dst.read_text())
+    assert d["assets"]["openpi://" + name] == d["assets"][str(local)]
+    assert d["checkpoints"]["openpi://" + name]["bytes"] == 831
+    assert "831 bytes" in capsys.readouterr().out

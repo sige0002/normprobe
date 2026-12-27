@@ -169,9 +169,10 @@ class Rows:
             raise ValueError("Dataset totals differ from meta/info.json")
 
 
-def batches(rows, profile):
+def batches(rows, profile, *, for_inspection=False):
     """Delay a batch until its last anchor's future is known. Keep shard tails."""
     b, h = profile.batch_size, profile.horizon
+    transform = profile.inputs if for_inspection else profile.transform
     tail = None
     offsets = np.arange(h)
     for data in chain(rows, [None]):
@@ -194,7 +195,7 @@ def batches(rows, profile):
             raw = anchor[:, None] + offsets
             picked = np.minimum(raw, last[:, None])
             yield (
-                *profile.transform(x[i : i + b], y[picked]),
+                *transform(x[i : i + b], y[picked]),
                 int(np.count_nonzero(picked != raw)),
             )
         tail = tuple(v[stop:].copy() for v in (e, x, y))

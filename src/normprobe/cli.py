@@ -11,7 +11,8 @@ from pathlib import Path
 import numpy
 import pyarrow
 
-from . import PRESETS, Hub, Local, Profile, calculate, differences
+from . import PRESETS, Hub, Local, Profile, calculate, differences, inspect_assets
+from .checkpoints import CHECKPOINTS, fetch
 
 
 def _profile(a):
@@ -95,6 +96,43 @@ def _summary(r):
             )
 
 
+def _inspection_summary(report):
+    if pins := report.get("checkpoints"):
+        print(
+            f"Downloaded {len(pins)} statistics files · {sum(v['bytes'] for v in pins.values()):,} bytes"
+        )
+    print(
+        f"Read-only inspection · {report['normalization']} · {report['anchors']:,} anchors · "
+        f"{report['discarded_anchors']:,} excluded by drop_last · "
+        f"{report['padded_actions']:,} repeated terminal actions"
+    )
+    if missing := report["episodes_without_anchors"]:
+        print(f"Warning · episodes with no training anchors · {missing}")
+    if report["partial"]:
+        print("PARTIAL result for the first", report["files"], "files only")
+    for asset, pair in report["assets"].items():
+        print(asset)
+        for key, info in pair.items():
+            i = info["largest_peak_axis"]
+            e = info["axes"][i]["peak"]
+            print(
+                f"  {key} {info['width']}/{info['stored_width']} axes · "
+                f"|normalized| > {report['abs_threshold']} on "
+                f"{info['beyond']:,}/{info['scalars']:,} ({info['beyond'] / info['scalars']:.3%})"
+            )
+            print(
+                f"    Peak {e['normalized']:.5g} on axis {i} · episode {e['episode_index']} · "
+                f"anchor frame {e['frame_index']} + {e['offset']} · source frame {e['source_frame_index']}"
+            )
+            if info["outside_quantiles"] is not None:
+                print(f"    Outside q01–q99 {info['outside_quantiles'] / info['scalars']:.3%}")
+            if info["ignored_zero_axes"]:
+                print(f"    Unused zero suffix {info['ignored_zero_axes']} axes")
+            if info["scale_le_epsilon"]:
+                print("    Normalization scale at most 1e-6 on", info["scale_le_epsilon"])
+    print("Descriptive thresholds only. Values outside them need not be clipped.")
+
+
 def _check_quantiles(report, limit, stored):
     # A loose --atol can admit a stored value with a larger empirical error.
     exceeded = []
@@ -137,9 +175,9 @@ def main(argv=None):
     parser.add_argument("source", help="Local LeRobot root or hf://owner/dataset")
     parser.add_argument(
         "--estimator",
-        choices=("openpi", "keep-counts"),
+        choices=("openpi", "openpi-native", "keep-counts"),
         default="openpi",
-        help="Reproduce OpenPI or keep histogram counts when bounds change",
+        help="Use pinned NumPy 1.26 edges, installed NumPy edges, or preserve histogram counts",
     )
     parser.add_argument("--profile", choices=[*PRESETS, "custom"], required=True)
     parser.add_argument("--state", help="Parquet state column")
@@ -155,7 +193,7 @@ def main(argv=None):
         "--budget-mib",
         type=int,
         default=128,
-        help="Hub response payload budget in MiB (128 by default)",
+        help="Hub and checkpoint response payload budget in MiB (128 by default)",
     )
     parser.add_argument(
         "--workers", type=int, default=4, help="Concurrent Hub file reads (default 4)"
@@ -182,6 +220,24 @@ def main(argv=None):
         default=256,
         help="Limit retained float32 vectors during quantile audit (default 256 MiB)",
     )
+    parser.add_argument(
+        "--inspect",
+        type=Path,
+        action="append",
+        metavar="ASSET",
+        help="Inspect transformed windows under local checkpoint statistics. Repeat to compare in one pass",
+    )
+    parser.add_argument(
+        "--checkpoint",
+        choices=sorted(CHECKPOINTS),
+        action="append",
+        help="Inspect pinned public OpenPI statistics without downloading weights. Repeat to compare",
+    )
+    parser.add_argument(
+        "--normalization",
+        choices=("zscore", "quantile"),
+        help="For inspection only. Presets use zscore for pi0 and quantile for pi05",
+    )
     parser.add_argument("--check", type=Path, help="Existing OpenPI norm_stats.json to compare")
     parser.add_argument(
         "--atol", type=float, default=1e-6, help="Absolute tolerance for --check (default 1e-6)"
@@ -205,15 +261,65 @@ def main(argv=None):
         for path in (a.output, a.report):
             if path and (path.exists() or not path.parent.is_dir()):
                 raise ValueError(f"Choose a new file in an existing directory for {path}")
+        inspecting = a.inspect or a.checkpoint
+        if a.normalization is not None and not inspecting:
+            raise ValueError("--normalization requires --inspect or --checkpoint")
+        if inspecting and (
+            a.output
+            or a.check
+            or a.audit_quantiles
+            or limit is not None
+            or a.estimator != "openpi"
+            or a.atol != 1e-6
+        ):
+            raise ValueError(
+                "Use inspection separately from writing, estimating or comparing statistics"
+            )
+        assets = {}
+        for path in a.inspect or ():
+            if str(path) in assets:
+                raise ValueError("Specify each inspection path only once")
+            assets[str(path)] = json.loads(
+                path.read_text(encoding="utf-8"), object_pairs_hook=_unique
+            )
+        names = a.checkpoint or []
+        if len(set(names)) != len(names):
+            raise ValueError("Specify each checkpoint only once")
+        if a.budget_mib <= 0:
+            raise ValueError("Use a positive byte budget")
+        pins = {}
+        for name in names:
+            key = "openpi://" + name
+            assets[key], pins[key] = fetch(name)
         other = None
         if a.check:
             other = json.loads(a.check.read_text(encoding="utf-8"), object_pairs_hook=_unique)
         if a.source.startswith("hf://"):
-            source = Hub(a.source[5:], a.revision or "main", budget=a.budget_mib * 1024**2)
+            remaining = a.budget_mib * 1024**2 - sum(pin["bytes"] for pin in pins.values())
+            source = Hub(a.source[5:], a.revision or "main", budget=remaining)
         else:
             if a.revision is not None:
                 raise ValueError("--revision requires hf://owner/dataset")
             source = Local(a.source)
+        if inspecting:
+            report = inspect_assets(
+                source,
+                profile,
+                assets,
+                normalization=a.normalization,
+                first_files=a.first_files,
+                workers=a.workers,
+                progress=_progress if sys.stderr.isatty() else None,
+            )
+            report.update(numpy=numpy.__version__, pyarrow=pyarrow.__version__)
+            if pins:
+                report["checkpoints"] = pins
+            if report["commit"]:
+                report["repo"] = a.source
+            _inspection_summary(report)
+            if a.report:
+                _write(a.report, report)
+            return 0
         data, report = calculate(
             source,
             profile,

@@ -1,0 +1,52 @@
+{
+  "assets": {
+    "pi05_base": {
+      "url": "https://storage.googleapis.com/openpi-assets/checkpoints/pi05_base/assets/trossen/norm_stats.json?generation=1757354310095901",
+      "sha256": "417c7dc8ee9598b28dc2f0b545e371338be9f4611b255975ba7ea07eb21e46c1"
+    },
+    "pi05_libero": {
+      "url": "https://storage.googleapis.com/openpi-assets/checkpoints/pi05_libero/assets/physical-intelligence/libero/norm_stats.json?generation=1757354341826612",
+      "sha256": "b3a44bb2810436fb62917decaea58bd4d9110255df527dea21e8fd40c960bd84"
+    },
+    "pi0_aloha_pen_uncap": {
+      "url": "https://storage.googleapis.com/openpi-assets/checkpoints/pi0_aloha_pen_uncap/assets/trossen/norm_stats.json?generation=1748456806327898",
+      "sha256": "a00d37c6f90ef73c36d6910d62c9800bac49c07f34681c96f995ab56d9231d91"
+    },
+    "pi0_aloha_sim": {
+      "url": "https://storage.googleapis.com/openpi-assets/checkpoints/pi0_aloha_sim/assets/lerobot/aloha_sim_transfer_cube_human/norm_stats.json?generation=1748456809035630",
+      "sha256": "ee0bab07a3401239ca5075ea82b38ebaa2375c9dadb5e8458c275e0a4ef10c4d"
+    },
+    "pi0_libero": {
+      "url": "https://storage.googleapis.com/openpi-assets/checkpoints/pi0_libero/assets/physical-intelligence/libero/norm_stats.json?generation=1748456806752855",
+      "sha256": "dae37d79a22108af83df9189c6710a3ec8e077d65b28e34bdf1da724e5ae30f1"
+    }
+  },
+  "sim": {
+    "data/chunk-000/file-000.parquet": {
+      "url": "https://huggingface.co/datasets/lerobot/aloha_sim_transfer_cube_human/resolve/6a43d500f101255823a9d2b9dc244eeb01a2cd31/data/chunk-000/file-000.parquet",
+      "sha256": "8d02ba269356ed960741c3169e8106383b960583e9cd1e5960a0495580a9d6c2"
+    },
+    "data/chunk-000/file-001.parquet": {
+      "url": "https://huggingface.co/datasets/lerobot/aloha_sim_transfer_cube_human/resolve/6a43d500f101255823a9d2b9dc244eeb01a2cd31/data/chunk-000/file-001.parquet",
+      "sha256": "511f9e17bdf1599772ea9cf81ad8da847363e7183924945f07f58f14b23dea3a"
+    },
+    "data/chunk-000/file-002.parquet": {
+      "url": "https://huggingface.co/datasets/lerobot/aloha_sim_transfer_cube_human/resolve/6a43d500f101255823a9d2b9dc244eeb01a2cd31/data/chunk-000/file-002.parquet",
+      "sha256": "b1c03ed840cd018748b51dc5c9a2d0cdf20cee051214725cfbef2742ca274b96"
+    },
+    "meta/info.json": {
+      "url": "https://huggingface.co/datasets/lerobot/aloha_sim_transfer_cube_human/resolve/6a43d500f101255823a9d2b9dc244eeb01a2cd31/meta/info.json",
+      "sha256": "3fbcb7c176bed7cb429bc739d9d7451d1611551e7cb714e19b61a6453feedd85"
+    }
+  },
+  "official": {
+    "policies/aloha_policy.py": {
+      "url": "https://raw.githubusercontent.com/Physical-Intelligence/openpi/215abfb217dbac7d5f1273282331b9b1866c0479/src/openpi/policies/aloha_policy.py",
+      "sha256": "50d7ad972d80142ecb0f03b0780dacfd3af212946f4c9aac31a204b02db4543d"
+    },
+    "transforms.py": {
+      "url": "https://raw.githubusercontent.com/Physical-Intelligence/openpi/215abfb217dbac7d5f1273282331b9b1866c0479/src/openpi/transforms.py",
+      "sha256": "a1b94e9e72849a18834778f229c6bb389a495eb7fbe0aa800edea728b9424ff4"
+    }
+  }
+}

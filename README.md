@@ -1,8 +1,23 @@
 # NormProbe
 
-Make or check OpenPI's `norm_stats.json` directly from LeRobot Parquet files. Point it at a local dataset or a public Hugging Face dataset. It reads the numerical columns, builds the same overlapping action windows, and reports which coordinates disagree with your saved statistics.
+**Find the episode, frame and joint behind an extreme normalized action.** Check one or more OpenPI statistics files against your LeRobot dataset in a single read. You can also reproduce `norm_stats.json` from local data or a public Hugging Face dataset.
+
+[Compare checkpoint files](#can-i-reuse-checkpoint-statistics) · [Test on one public episode](#try-it-on-public-data) · [OpenTau and OpenPI comparisons](bench/alternatives.md)
 
 **No PyTorch, JAX, GPU, video decoder or model checkpoint required.** The package depends on NumPy, PyArrow and Requests.
+
+Try one 300-frame public episode with two official statistics files. The command downloads the parameters used to scale the inputs. Model weights stay on the server.
+
+```sh
+uvx --from git+https://github.com/sige0002/normprobe.git normprobe \
+  hf://physical-intelligence/aloha_pen_uncap_diverse --profile pi0_aloha_pen_uncap \
+  --revision e82d8b40b8ac66c0b40273dd80a077dfc40b732e --first-files 1 --budget-mib 2 \
+  --checkpoint pi0_aloha_pen_uncap --checkpoint pi0_aloha_sim --report comparison.json
+```
+
+We read 80,806 bytes of dataset responses and 8,172 bytes of statistics. The same transformed actions exceeded three standard deviations on **1.349%** of scalar occurrences with the pen checkpoint's asset and **21.453%** with the simulation asset. The report identifies the joint and source frame behind each peak. This is a diagnostic sample with repeated actions and 12 excluded anchors. A high count alone cannot predict a control failure.
+
+## Where it saves work
 
 | Task | Observed on the [benchmark inputs](bench) |
 | --- | --- |
@@ -10,11 +25,39 @@ Make or check OpenPI's `norm_stats.json` directly from LeRobot Parquet files. Po
 | Compare like-for-like numeric pipelines on [ALOHA transfer cube](bench/#numeric-only-control) | **1.404 s** vs **1.821 s** for a two-column PyArrow script with OpenPI's RunningStats. Six runs each on 20,000 frames, all 112 values equal |
 | Compare against five official configurations | All **456** scalar values matched exactly on the [tested inputs](bench/expected). Check the [scope of each test](bench) |
 
+On a [different v3 test with three shards](bench/alternatives.md), OpenTau with three workers took **0.585 s**, NormProbe **0.976 s** and the OpenPI numerical control **1.384 s**. NormProbe matched all 112 values from OpenPI on NumPy 1.26.4. OpenTau's 56 quantiles differed. OpenTau came closer to the empirical quantiles after merging all rows into one file. Choose according to the estimator and file layout you need.
+
 These are statistics generation measurements on one CPU host. Timing includes imports. The network result applies to embedded camera columns. With separate MP4 files the Parquet itself can be mostly numeric.
 
 When you do not need to reproduce OpenPI, [direct NumPy statistics](bench/#audit-cost-and-a-faster-alternative) took **0.730 s** in a separate eight-round test on the same input. They differed from the OpenPI file by more than 1e-6 in 58 of 112 values. NormProbe took 1.383 s, or 1.507 s with the optional empirical audit. All 56 audited quantiles agreed exactly with direct calculation.
 
 The full OpenPI command also loads the training data pipeline. Its much longer runtime is sensitive to that workload. See the [pipeline cross-check](bench/#pipeline-cross-check) for the default command and the video-skipping PR.
+
+## Can I reuse checkpoint statistics?
+
+Give NormProbe a dataset and one or more existing OpenPI statistics files.
+It applies the profile's input transforms, then inspects every consumed
+state and action window under all the files in **one dataset pass**.
+
+```sh
+normprobe ./my-dataset --profile pi0_aloha_sim \
+  --inspect ./robot-a/norm_stats.json --inspect ./robot-b/norm_stats.json \
+  --report inspection.json
+```
+
+On the same 20,000 simulated ALOHA frames, **0.391%** of transformed
+action values exceeded three standard deviations with the transfer-cube
+asset. That rose to **32.484%** with the pen asset. In the reverse test on
+123 real pen trials it was **1.686%** with the pen asset and **22.741%**
+with the simulation asset. These are diagnostic counts. Repeated positions
+in overlapping windows count repeatedly. No result measures control success.
+
+Inspect the peak's **episode, anchor frame, offset and actual source frame**.
+Read the [pinned comparisons, interpretation and limits](bench/inspection.md)
+before interpreting a large value. The mode accepts unused zero padding and
+mean/std-only assets in z-score mode. It never writes new statistics.
+
+On the same data, the [OpenPI reporting proposal](https://github.com/Physical-Intelligence/openpi/pull/1026) could not produce a quantile comparison for these two official files. Both have 32 stored axes for 14 inputs, and one lacks quantiles. Where the proposal's input shapes and quantiles were available, both raw interval counts [agreed exactly](bench/alternatives.md). NormProbe additionally reports the values after the profile's actual normalization formula.
 
 ## Try it on public data
 
@@ -109,6 +152,17 @@ Use `--delta none` for absolute values. `--state`, `--action`, `--delta`, `--hor
 3. [OpenPI's estimator](https://github.com/Physical-Intelligence/openpi/blob/215abfb217dbac7d5f1273282331b9b1866c0479/src/openpi/shared/normalize.py) updates 5,000 bins in order. As bounds change it can [lose counts](https://github.com/Physical-Intelligence/openpi/pull/1041). Default `--estimator openpi` reproduces that behavior and reports missing counts. `--estimator keep-counts` implements the clipped rebinning in the **single-process** path of [PR 1100](https://github.com/Physical-Intelligence/openpi/pull/1100). The parallel merge has different rounding and quantiles. Use the estimator that produced your training asset.
 
 The report also flags constant axes, collapsed quantile ranges and zero estimated standard deviation despite visible variation. Matching a stored file does not validate its suitability for a robot.
+
+## Reproduce the right NumPy version
+
+OpenPI builds histogram edges with NumPy scalars. [Type promotion changed in NumPy 2](https://numpy.org/doc/2.0/numpy_2_0_migration_guide.html#changes-to-numpy-data-type-promotion). The default estimator reproduces the binning convention of the pinned NumPy 1.26.4 run. Use `--estimator openpi-native` in the target NumPy environment for a file generated there.
+
+```sh
+normprobe ./my-dataset --profile pi0_aloha_sim --estimator openpi-native \
+  --check norm_stats.json --report native-check.json
+```
+
+On [one NumPy 2.5.5 control](bench/alternatives.md), 56 of 112 default values matched exactly and one missed by more than 1e-6. The native setting matched all 112 in that environment. A match in one dataset cannot ensure compatibility with an arbitrary training pipeline. Record the profile, estimator, NumPy version and data revision with your run.
 
 ## Limits and cost
 

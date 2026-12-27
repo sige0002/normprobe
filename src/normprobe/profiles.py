@@ -48,7 +48,8 @@ class Profile:
         if any(i >= min(ns, na) for i in self.delta):
             raise ValueError("Delta axes must exist in both state and action vectors")
 
-    def transform(self, state, actions):
+    def inputs(self, state, actions):
+        """Apply the training transforms before normalization and batch collation."""
         self.validate(state.shape[-1], actions.shape[-1])
         if self.aloha:
             state, actions = _adapt(state, actions)
@@ -57,6 +58,11 @@ class Profile:
         if self.delta:
             axes = list(self.delta)
             actions[:, :, axes] -= state[:, None, axes]
+        return state, actions
+
+    def transform(self, state, actions):
+        """Return the float32 batch consumed by the statistics generator."""
+        state, actions = self.inputs(state, actions)
         return (
             np.ascontiguousarray(state, dtype=np.float32),
             np.ascontiguousarray(actions, dtype=np.float32),

@@ -12,7 +12,7 @@ BINS = 5000
 def _bin_counts(column, edges):
     """All observations are in bounds. Include the rightmost endpoint."""
     lo, hi = edges[0], edges[-1]
-    if len(column) < 256 or hi - lo <= abs(lo) * 1e-8:
+    if edges.dtype != np.float64 or len(column) < 256 or hi - lo <= abs(lo) * 1e-8:
         cells = edges.searchsorted(column, side="right") - 1
         np.minimum(cells, BINS - 1, out=cells)
     else:
@@ -28,9 +28,10 @@ def _bin_counts(column, edges):
 
 class Stats:
     def __init__(self, estimator="openpi"):
-        if estimator not in ("openpi", "keep-counts"):
+        if estimator not in ("openpi", "openpi-native", "keep-counts"):
             raise ValueError("Unknown estimator")
         self.keep_counts = estimator == "keep-counts"
+        self.native = estimator == "openpi-native"
         self.count = 0
 
     def update(self, values):
@@ -60,10 +61,15 @@ class Stats:
 
     def _grid(self, pad):
         # Explicit float64 bounds also preserve NumPy 1.26 promotion on NumPy 2.
-        bins = [
-            np.linspace(float(lo) - pad, float(hi) + pad, BINS + 1)
-            for lo, hi in zip(self.low, self.high, strict=True)
-        ]
+        bins = []
+        for lo, hi in zip(self.low, self.high, strict=True):
+            if not self.native:
+                lo, hi = float(lo), float(hi)
+            # Upstream pads the initial edges only. Subtracting even a
+            # Python zero changes scalar promotion on some NumPy versions.
+            if pad:
+                lo, hi = lo - pad, hi + pad
+            bins.append(np.linspace(lo, hi, BINS + 1))
         if self.count:
             for old, new, hist in zip(self.edges, bins, self.hist, strict=True):
                 # OpenPI PR 1100 clips old bin edges into the new support.
