@@ -12,6 +12,8 @@ Make or check OpenPI's `norm_stats.json` directly from LeRobot Parquet files. Po
 
 These are statistics generation measurements on one CPU host. Timing includes imports. The network result applies to embedded camera columns. With separate MP4 files the Parquet itself can be mostly numeric.
 
+When you do not need to reproduce OpenPI, [direct NumPy statistics](bench/#audit-cost-and-a-faster-alternative) took **0.730 s** in a separate eight-round test on the same input. They differed from the OpenPI file by more than 1e-6 in 58 of 112 values. NormProbe took 1.383 s, or 1.507 s with the optional empirical audit. All 56 audited quantiles agreed exactly with direct calculation.
+
 The full OpenPI command also loads the training data pipeline. Its much longer runtime is sensitive to that workload. See the [pipeline cross-check](bench/#pipeline-cross-check) for the default command and the video-skipping PR.
 
 ## Try it on public data
@@ -46,6 +48,7 @@ The report lists each differing field, axis, stored value and computed value. A 
 | 0 | Calculation completed. A requested comparison matched within the absolute tolerance |
 | 1 | Valid statistics differ. Inspect the report. No new training asset was written |
 | 2 | Invalid input, incompatible shape, unsupported data, network or output failure |
+| 3 | Quantile error exceeded an explicit limit. No new training asset was written |
 
 Output files must be new. Without `-o` nothing is written except an optional `--report`. Warnings describe the dataset or estimator and are independent of comparison status.
 
@@ -61,7 +64,20 @@ A file can match [OpenPI](https://github.com/Physical-Intelligence/openpi/blob/2
 
 The opt-in audit computes empirical quantiles over the **same transformed vectors** as the estimator, including repeated terminal actions and the effects of dropping the last incomplete batch. It records every axis in `actions.quantile_audit` and `state.quantile_audit`. The expected OpenPI document and the exit status of a successful file comparison stay unchanged. `episodes_without_anchors` identifies entire episodes omitted as starting rows. Future rows in an incomplete batch can still contribute to earlier windows.
 
-`--audit-mib 256` limits retained float32 vectors (about 54.5 MiB here). Budget separately for one concatenated axis, NumPy workspace and the ordinary reader. If the buffer cap is exceeded the audit stops before writing. Without `--audit-quantiles`, only the streaming estimate and diagnostics are computed.
+`--audit-mib 256` limits retained float32 vectors (about 54.5 MiB here). Budget separately for one concatenated axis, NumPy workspace and the ordinary reader. If the buffer cap is exceeded the audit stops before writing. By default, only the streaming estimate and diagnostics are computed.
+
+To block a proposed file in CI, set an explicit error budget. This example uses a deliberately tight limit on the public fixture.
+
+```sh
+normprobe hf://lerobot/aloha_sim_transfer_cube_human \
+  --revision 6a43d500f101255823a9d2b9dc244eeb01a2cd31 \
+  --profile pi0_aloha_sim --check bench/expected/pi0_aloha_sim.json --atol 0 \
+  --max-quantile-error 0.004 --report ci-report.json -o proposed.json
+```
+
+Run from the repository root. This returns **3** and writes only the report. The existing file matches all 112 numbers exactly, yet the empirical error on action axis 7 exceeds 0.004. A limit of 0.005 passes this fixture. Neither value is a recommended tolerance.
+
+`--max-quantile-error LIMIT` enables the audit. It checks q01 and q99 on every state and action axis, both for the recomputed statistics and for the optional `--check` file. The limit is inclusive, finite and nonnegative. Each violation in `quantile_limit.exceeded` identifies the source, field and absolute error. File mismatch still takes precedence (exit 1). A single absolute budget applies across all transformed axes. For mixed units use the per-axis audit report and your own tolerances instead. This check does not validate window coverage, sensor quality or task success.
 
 ## Choose the exact input transform
 

@@ -22,6 +22,29 @@ The large gap against the default OpenPI command includes the cost of the traini
 
 The revised estimator counts short batches via binary search and large ones using arithmetic on the uniform grid with edge corrections. Rebinning still follows the pinned estimator. [Tests](../tests/test_stats.py) include repeated edges, nearly constant axes and both endpoints. The new code also rechecked all five fixture outputs at zero tolerance, including the two prefix datasets, with the empirical audit enabled.
 
+### Audit cost and a faster alternative
+
+For a new asset that **does not have to reproduce OpenPI**, computing moments and empirical quantiles directly was faster than all three compatible paths on this input. The [direct baseline](cost.py) uses just the [two numeric columns](control_input.py), the known 400-row episode boundaries, all the same future windows and endpoint repetition. It expands and partitions one contiguous action axis at a time. This avoids an expensive dense matrix of windows. The means and population standard deviations use float64 reductions. The linear quantiles use the observed float32 values. It skips schema validation and assumes the layout and transformation of this one fixture.
+
+| Method | Process median (min–max) | Median peak RSS | Values over 1e-6 from OpenPI |
+| --- | ---: | ---: | ---: |
+| Direct NumPy moments and quantiles | **0.730 s** (0.726–0.747) | 152.1 MiB | 58 / 112 |
+| NormProbe | 1.383 s (1.365–1.409) | **123.7 MiB** | 0 / 112 |
+| NormProbe with empirical audit and report | 1.507 s (1.489–1.527) | 182.6 MiB | 0 / 112 |
+| PyArrow + OpenPI RunningStats | 1.803 s (1.779–1.828) | 164.2 MiB | 0 / 112 |
+
+These are [eight additional rounds](cost.csv) on the same v2.1 fixture, host and CPU set. After one warm-up per method, each method appeared twice in each position across eight rounds. Timing covers fresh process startup through exit, including JSON output. Linux peak resident size is the child process's `ru_maxrss` queried after writing the files, converted from KiB to MiB. Output validation runs in the parent outside the timed interval. Different dependencies also affect memory. No extrapolation to a different machine or dataset is implied.
+
+All 56 empirical q01/q99 values in every audit matched the direct calculation exactly. The direct output differs from the saved reference by up to 0.00430681. The three compatible methods matched all 112 reference values exactly. The audit cost about 0.124 s and 59 MiB extra comparing medians. For this fixture the audit found that even an exact match has an action q99 error above 0.004. [An optional CLI limit](../README.md#check-the-quantiles-as-well-as-the-file) can block writing such an asset. This does not establish any effect on a trained policy.
+
+Run alongside the paired study in the same Linux environment, after setting up OpenPI and the fixture below.
+
+```sh
+PYTHONPATH="$PWD/up/src" ARROW_NUM_THREADS=1 OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 \
+  taskset -c 12-19 python "$PROJECT/bench/cost.py" ds/lerobot/aloha_sim_transfer_cube_human \
+  --rounds 8
+```
+
 ### Pipeline cross-check
 
 In [another run](reference-repeat.csv) of the **full** pinned OpenPI command we got 112/112 matches again, taking 641.66 s wall time. PR 1100 took 32.45 s with one process and 20.08 s with four. Two numbers differed by over 1e-6 from main in the former and 37 in the latter. The three `keep-counts` runs matched the single-process PR exactly. These pipeline measurements include startup, each OpenPI setting ran once, and other workloads shared the machine. Host load and caching varied. Use the paired study for the numeric-only comparison.

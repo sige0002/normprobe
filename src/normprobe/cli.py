@@ -84,6 +84,39 @@ def _summary(r):
         else:
             print(f"All statistics match within absolute tolerance {r['atol']:g}")
 
+    if "quantile_limit" in r:
+        result = r["quantile_limit"]
+        exceeded = result["exceeded"]
+        print(f"Quantile limit {result['max_absolute_error']:g} · {len(exceeded)} violations")
+        for item in sorted(exceeded, key=lambda e: -e["absolute_error"])[:6]:
+            print(
+                f"  {item['source']} {item['field']} · absolute error "
+                f"{item['absolute_error']:.9g}"
+            )
+
+
+def _check_quantiles(report, limit, stored):
+    # A loose --atol can admit a stored value with a larger empirical error.
+    exceeded = []
+    for group in ("state", "actions"):
+        for name in ("q01", "q99"):
+            audited = report[group]["quantile_audit"][name]
+            for axis, empirical in enumerate(audited["empirical"]):
+                errors = {"computed": audited["absolute_error"][axis]}
+                if stored is not None:
+                    value = stored["norm_stats"][group][name][axis]
+                    errors["file"] = abs(value - empirical)
+                for source, error in errors.items():
+                    if error > limit:
+                        exceeded.append(
+                            {
+                                "source": source,
+                                "field": f"{group}.{name}[{axis}]",
+                                "absolute_error": error,
+                            }
+                        )
+    return {"max_absolute_error": limit, "exceeded": exceeded}
+
 
 def _unique(pairs):
     out = {}
@@ -138,6 +171,12 @@ def main(argv=None):
         help="Report error against empirical q01/q99 on exactly the consumed windows",
     )
     parser.add_argument(
+        "--max-quantile-error",
+        type=float,
+        metavar="LIMIT",
+        help="Audit q01/q99 and block output on absolute error above LIMIT, in axis units",
+    )
+    parser.add_argument(
         "--audit-mib",
         type=int,
         default=256,
@@ -153,6 +192,9 @@ def main(argv=None):
     parser.add_argument("-o", "--output", type=Path, help="Write a NEW OpenPI norm_stats.json")
     a = parser.parse_args(argv)
     try:
+        limit = a.max_quantile_error
+        if limit is not None and (not numpy.isfinite(limit) or limit < 0):
+            raise ValueError("--max-quantile-error must be finite and nonnegative")
         profile = _profile(a)
         if profile.horizon * profile.batch_size > 2_000_000:
             raise ValueError("Use at most two million action vectors per batch")
@@ -163,6 +205,7 @@ def main(argv=None):
         for path in (a.output, a.report):
             if path and (path.exists() or not path.parent.is_dir()):
                 raise ValueError(f"Choose a new file in an existing directory for {path}")
+        other = None
         if a.check:
             other = json.loads(a.check.read_text(encoding="utf-8"), object_pairs_hook=_unique)
         if a.source.startswith("hf://"):
@@ -177,7 +220,7 @@ def main(argv=None):
             first_files=a.first_files,
             workers=a.workers,
             estimator=a.estimator,
-            audit_quantiles=a.audit_quantiles,
+            audit_quantiles=a.audit_quantiles or limit is not None,
             audit_mib=a.audit_mib,
             progress=_progress if sys.stderr.isatty() else None,
         )
@@ -186,11 +229,15 @@ def main(argv=None):
             report["repo"] = a.source
         if a.check:
             report.update(differences=differences(data, other, atol=a.atol), atol=a.atol)
+        if limit is not None:
+            report["quantile_limit"] = _check_quantiles(report, limit, other)
         _summary(report)
         if a.report:
             _write(a.report, report)
         if report.get("differences"):
             return 1
+        if limit is not None and report["quantile_limit"]["exceeded"]:
+            return 3
         if a.output:
             _write(a.output, data)
             print("Wrote", a.output)

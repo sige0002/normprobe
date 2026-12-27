@@ -271,3 +271,68 @@ def test_bin_counts_versus_explicit_numpy_histogram(size):
             np.testing.assert_array_equal(
                 _bin_counts(column, edges), np.histogram(column, bins=edges)[0]
             )
+
+
+def _custom_cli(tmp_path):
+    build(tmp_path)
+    return [
+        str(tmp_path),
+        "--profile",
+        "custom",
+        "--delta",
+        "0",
+        "--horizon",
+        "3",
+        "--batch-size",
+        "2",
+    ]
+
+
+def test_quantile_limit_blocks_even_matching_asset(tmp_path):
+    cmd = _custom_cli(tmp_path)
+    src = tmp_path / "existing.json"
+    dst = tmp_path / "new.json"
+    audit = tmp_path / "audit.json"
+    assert main(cmd + ["-o", str(src)]) == 0
+    args = cmd + ["--check", str(src), "--atol", "0", "-o", str(dst)]
+    assert main(args + ["--max-quantile-error", "0", "--report", str(audit)]) == 3
+    assert not dst.exists()
+    report = json.loads(audit.read_text())
+    assert report["differences"] == []
+    violations = report["quantile_limit"]["exceeded"]
+    assert {v["source"] for v in violations} == {"computed", "file"}
+    worst = max(v["absolute_error"] for v in violations)
+    assert worst > 0
+    # Equality with the requested limit is allowed.
+    assert main(args + ["--max-quantile-error", str(worst)]) == 0
+    assert dst.read_bytes() == src.read_bytes()
+
+
+def test_quantile_limit_checks_file_independently(tmp_path):
+    cmd = _custom_cli(tmp_path)
+    src = tmp_path / "existing.json"
+    dst = tmp_path / "new.json"
+    audit = tmp_path / "audit.json"
+    assert main(cmd + ["-o", str(src)]) == 0
+    doc = json.loads(src.read_text())
+    doc["norm_stats"]["state"]["q99"][0] += 1000
+    src.write_text(json.dumps(doc))
+    args = cmd + ["--check", str(src), "--max-quantile-error", "100", "-o", str(dst)]
+    assert main(args + ["--atol", "2000", "--report", str(audit)]) == 3
+    (issue,) = json.loads(audit.read_text())["quantile_limit"]["exceeded"]
+    assert issue["source"] == "file" and issue["field"] == "state.q99[0]"
+    assert main(args) == 1  # Mismatch takes priority over the quantile limit.
+    assert not dst.exists()
+
+
+def test_quantile_limit_without_file(tmp_path):
+    cmd = _custom_cli(tmp_path)
+    dst = tmp_path / "new.json"
+    args = cmd + ["-o", str(dst), "--max-quantile-error"]
+    for value in ("-1", "nan", "inf"):
+        assert main(args + [value]) == 2
+    assert main(args + ["0"]) == 3
+    assert not dst.exists()
+    assert main(args + ["0", "--audit-mib", "0"]) == 2
+    assert main(args + ["1000"]) == 0
+    assert dst.exists()

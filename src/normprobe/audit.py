@@ -17,7 +17,7 @@ class QuantileAudit:
         self.retained += x.nbytes + y.nbytes
         if self.retained > self.limit:
             raise ValueError(
-                "Quantile audit buffer exceeded. Increase --audit-mib or omit --audit-quantiles"
+                "Quantile audit buffer exceeded. Increase --audit-mib or disable the quantile audit"
             )
         for key, values in (("state", x), ("actions", y)):
             # A state slice can retain a much larger shard. Own exactly these bytes.
