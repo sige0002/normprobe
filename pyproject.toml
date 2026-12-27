@@ -1,0 +1,29 @@
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[project]
+name = "normprobe"
+version = "0.1.0"
+description = "Generate and check OpenPI normalization statistics from LeRobot Parquet columns, locally or over HTTP ranges."
+requires-python = ">=3.10"
+dependencies = ["numpy>=1.26,<3","pyarrow>=16","requests>=2.32.4"]
+readme = "README.md"
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE"]
+
+[project.scripts]
+normprobe = "normprobe.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/sige0002/normprobe"
+
+[project.optional-dependencies]
+test = ["pytest>=8", "ruff>=0.9"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+
+[tool.ruff]
+line-length = 96

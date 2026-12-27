@@ -1,0 +1,6 @@
+dataset,selection,files,frames,parquet_size,parquet_read,total_body_read,requests,workers,elapsed_seconds
+aloha_pen_uncap_diverse,full,123,36900,72113570581,4415591,4460811,1480,6,142.830
+aloha_pen_uncap_diverse,full,123,36900,72113570581,4415591,4460811,1480,5,65.961
+aloha_pen_uncap_diverse,first,1,300,576308575,35586,80806,16,6,2.823
+libero,first,6,1646,197284413,175405,719613,65,6,3.464
+aloha_sim_transfer_cube_human_v3,full,3,20000,2261480,2261480,2265352,16,6,3.137

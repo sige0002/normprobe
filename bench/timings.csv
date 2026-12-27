@@ -1,0 +1,6 @@
+profile,frames,openpi_seconds,pr1100_one_process,pr1100_four_processes,normprobe_run1,normprobe_run2,normprobe_run3,unequal_scalars_vs_openpi,total_scalars
+pi0_aloha_sim,20000,470.10671,29.97978,18.69158,1.31900,1.31999,1.30941,0,112
+pi0_libero,1646,16.32877,,,0.32675,0.31234,0.32074,0,60
+pi05_libero,1646,17.29356,19.02418,,0.24074,0.24829,0.25007,0,60
+pi0_aloha_pen_uncap,300,19.59383,21.16496,,0.25919,0.26617,0.25576,0,112
+pi05_aloha_pen_uncap,300,18.75497,,,0.23133,0.24852,0.24028,0,112

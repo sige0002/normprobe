@@ -1,0 +1,208 @@
+"""Analytic examples and a scalar reference implementation of the window semantics."""
+
+import itertools
+import json
+from copy import deepcopy
+from pathlib import Path
+
+import numpy as np
+import pyarrow as pa
+import pyarrow.parquet as pq
+import pytest
+
+from normprobe import PRESETS, Local, Profile, calculate, differences
+from normprobe.cli import main
+from normprobe.reader import batches
+from normprobe.stats import Stats
+
+P = Profile("custom", 3, 2, (0,))
+COLS = ("observation.state", "action")
+
+
+def build(root, *, v2=False, cut=2, bad=None):
+    episodes = [0, 0, 0, 1, 1]
+    frames = [0, 1, 2, 0, 1]
+    info = {
+        "codebase_version": "v2.1" if v2 else "v3.0",
+        "total_frames": 5,
+        "total_episodes": 2,
+        "fps": 10,
+        "features": {key: {"shape": [2], "dtype": "float32"} for key in COLS},
+    }
+    (root / "meta").mkdir()
+    (root / "meta/info.json").write_text(json.dumps(info))
+    cols = {
+        COLS[0]: pa.array([[i, 2] for i in range(5)], type=pa.list_(pa.float32(), 2)),
+        COLS[1]: pa.array([[i * 10, i] for i in range(5)], type=pa.list_(pa.float32())),
+        "episode_index": episodes,
+        "frame_index": frames,
+        "index": list(range(5)),
+        "timestamp": np.array(frames, dtype=np.float32) / 10 + 0.01,
+        "unused": pa.array([b"image"] * 5),
+    }
+    if bad:
+        cols.update(bad)
+    t = pa.table(cols)
+    (root / "data/a").mkdir(parents=True)
+    for j, sub in enumerate((t.slice(0, cut), t.slice(cut))):
+        pq.write_table(sub, root / f"data/a/file-{j}.parquet")
+    return Local(root)
+
+
+def test_episodes_and_drop_last(tmp_path):
+    doc, r = calculate(build(tmp_path), P)
+    assert r["discarded_anchors"] == 1
+    # The fifth row is excluded as an anchor but present in the future of the fourth.
+    assert r["actions"]["vectors"] == 12 and r["padded_actions"] == 4
+    assert r["state"]["constant_axes"] == [1]
+    assert doc["norm_stats"]["state"]["mean"] == [1.5, 2]
+    raw = np.array([[0, 10, 20], [10, 20, 20], [20, 20, 20], [30, 40, 40]])
+    expected = [(raw - np.arange(4)[:, None]).mean(), raw.mean() / 10]
+    np.testing.assert_allclose(doc["norm_stats"]["actions"]["mean"], expected, rtol=1e-6)
+
+
+@pytest.mark.parametrize("seed", range(12))
+def test_shard_boundaries_vs_plain_loop(seed):
+    rng = np.random.default_rng(seed)
+    lens = rng.integers(1, 14, size=9)
+    episode = np.repeat(np.arange(len(lens)), lens)
+    n = len(episode)
+    x = rng.normal(size=(n, 4)).astype(np.float32)
+    y = rng.normal(size=(n, 3)).astype(np.float32)
+    cuts = np.unique(np.r_[0, rng.integers(1, n, size=15), n])
+    chunks = [(episode[i:j], x[i:j], y[i:j]) for i, j in itertools.pairwise(cuts)]
+    h = int(rng.integers(1, 40))
+    b = int(rng.integers(1, 12))
+    expected = []
+    pads = 0
+    for t in range(n // b * b):
+        end = np.flatnonzero(episode == episode[t])[-1]
+        window = []
+        for step in range(h):
+            v = y[min(t + step, end)].copy()
+            pads += int(t + step > end)
+            v[[0, 2]] -= x[t, [0, 2]]
+            window.append(v)
+        expected.append(window)
+    found = list(batches(chunks, Profile("manual", h, b, (0, 2))))
+    np.testing.assert_array_equal(np.concatenate([r[0] for r in found]), x[: len(expected)])
+    np.testing.assert_array_equal(np.concatenate([r[1] for r in found]), np.array(expected))
+    assert sum(r[2] for r in found) == pads
+
+
+def test_openpi_range_growth_drops_counts():
+    for mode, n in [("openpi", 99), ("keep-counts", 0)]:
+        s = Stats(mode)
+        x = np.array([0] * 99 + [1], dtype=np.float32).reshape(-1, 1)
+        s.update(x)
+        s.update(np.array([[2]], dtype=np.float32))
+        out, report = s.finish()
+        assert report["missing_histogram_counts"] == [n]
+        assert out["q01"][0] == pytest.approx(0 if not n else 2, abs=0.001)
+
+
+def test_constant_and_cancellation():
+    s = Stats()
+    s.update(np.array([[1, 10000], [1, 10000.1]], np.float32))
+    _, r = s.finish()
+    assert r["constant_axes"] == [0]
+    assert r["zero_std_despite_variation"] == [1]
+
+
+def test_aloha_grippers_absolute_and_axis_flips():
+    p = PRESETS["pi0_aloha_pen_uncap"]
+    x = np.full((1, 14), 0.5, np.float32)
+    y = np.ones((1, 3, 14), np.float32)
+    s, a = p.transform(x, y)
+    assert s.dtype == a.dtype == np.float32
+    assert s[0, 1] == s[0, 8] == -0.5 and a[0, 1, 2] == -0.5
+    assert a[0, 0, 0] == 0.5
+    assert a[0, 0, 6] == pytest.approx(1.491 - 0.5476)
+    assert a[0, 0, 13] == a[0, 0, 6]
+    np.testing.assert_array_equal(x, 0.5)
+    np.testing.assert_array_equal(y, 1)
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"index": [0, 1, 4, 3, 4]},
+        {"index": [0.0, 1.0, 2.0, 3.0, 4.0]},
+        {"episode_index": [0, 0, 0, 2, 2]},
+        {"frame_index": [0, 1, 3, 0, 1]},
+        {"timestamp": [0, 0.10008, 0.19992, 0, 0.1]},
+        {"timestamp": [0, 0.1, None, 0, 0.1]},
+        {"timestamp": [0, 0.1, 0.2, np.nan, 0.1]},
+        {"action": pa.array([[0.0, 1.0]] * 5)},
+        {"action": pa.array([[0.0, 1.0]] * 4 + [[1]], type=pa.list_(pa.float32()))},
+        {"action": pa.array([[0.0, 1.0]] * 4 + [[1, np.inf]], type=pa.list_(pa.float32()))},
+    ],
+)
+def test_inconsistent_shard(tmp_path, bad):
+    with pytest.raises(ValueError):
+        calculate(build(tmp_path, bad=bad), P)
+
+
+def test_partial(tmp_path):
+    src = build(tmp_path, v2=True, cut=3)
+    _, r = calculate(src, P, first_files=1)
+    assert r["partial"] and r["frames"] == 3
+    assert calculate(Local(tmp_path), P)[1]["episodes"] == 2
+    with pytest.raises(ValueError, match="v3"):
+        path = tmp_path / "meta/info.json"
+        path.write_text(path.read_text().replace("v2.1", "v3.0"))
+        calculate(src, P, first_files=1)
+
+
+@pytest.mark.parametrize("axis", [(4,), (0, 0), (-1,)])
+def test_invalid_delta(tmp_path, axis):
+    with pytest.raises(ValueError):
+        calculate(build(tmp_path), Profile("custom", 4, 1, axis))
+
+
+def test_bad_stats(tmp_path):
+    doc, _ = calculate(build(tmp_path), P)
+    assert differences(doc, doc) == []
+    alt = deepcopy(doc)
+    alt["norm_stats"]["state"]["mean"][0] += 0.1
+    assert differences(doc, alt)[0]["field"] == "state.mean[0]"
+    alt["norm_stats"]["actions"]["std"][0] = -1e-7
+    with pytest.raises(ValueError):
+        differences(doc, alt, atol=999)
+    alt = deepcopy(doc)
+    alt["norm_stats"]["action"] = {}
+    with pytest.raises(ValueError):
+        differences(doc, alt)
+    alt = deepcopy(doc)
+    alt["norm_stats"]["actions"]["q01"][0] = 500
+    with pytest.raises(ValueError):
+        differences(doc, alt)
+
+
+def test_cli(tmp_path: Path, capsys):
+    build(tmp_path)
+    dst = tmp_path / "stats.json"
+    report = tmp_path / "report.json"
+    cmd = [
+        str(tmp_path),
+        "--profile",
+        "custom",
+        "--delta",
+        "0",
+        "--horizon",
+        "3",
+        "--batch-size",
+        "2",
+    ]
+    assert main(cmd + ["-o", str(dst), "--report", str(report)]) == 0
+    before = dst.read_bytes()
+    assert json.loads(report.read_text())["padded_actions"] == 4
+    assert main(cmd + ["--check", str(dst), "--atol", "0"]) == 0
+    assert main(cmd + ["-o", str(dst)]) == 2
+    assert dst.read_bytes() == before
+    cmd[4] = "none"
+    assert main(cmd + ["--check", str(dst)]) == 1
+    assert "actions.mean" in capsys.readouterr().out
+    assert main(cmd + ["--first-files", "1", "-o", str(tmp_path / "subset")]) == 2
+    dst.write_text('{"x":1,"x":2}')
+    assert main(cmd + ["--check", str(dst)]) == 2

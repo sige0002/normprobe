@@ -1,0 +1,17 @@
+NormProbe
+Copyright 2026 NormProbe contributors
+
+NormProbe implements compatibility with the openpi statistics calculation and
+ALOHA joint and gripper conventions. The corresponding files in openpi are
+licensed under the Apache License, Version 2.0.
+
+https://github.com/Physical-Intelligence/openpi/tree/215abfb217dbac7d5f1273282331b9b1866c0479
+src/openpi/shared/normalize.py
+src/openpi/policies/aloha_policy.py
+src/openpi/transforms.py
+
+NormProbe uses a batch stream of projected columns and reports histogram
+count loss, tail weighting, and stability issues. It is an independent tool.
+
+The optional histogram count preservation mode follows the serial change in
+https://github.com/Physical-Intelligence/openpi/pull/1100

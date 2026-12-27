@@ -1,0 +1,89 @@
+# NormProbe
+
+Make or check OpenPI's `norm_stats.json` directly from LeRobot Parquet files. Point it at a local dataset or a public Hugging Face dataset. It reads the numerical columns, builds the same overlapping action windows, and reports which coordinates disagree with your saved statistics.
+
+**No PyTorch, JAX, GPU, video decoder or model checkpoint required.** The package depends on NumPy, PyArrow and Requests.
+
+| Task | Observed on the [benchmark inputs](bench) |
+| --- | --- |
+| Calculate statistics on [123 real ALOHA recordings](https://huggingface.co/datasets/physical-intelligence/aloha_pen_uncap_diverse) with embedded images | **4.46 MB** of HTTP response bodies for **72.11 GB** of Parquet. All 36,900 frames read. 1,480 HTTP requests |
+| Reproduce the local [ALOHA transfer cube](https://huggingface.co/datasets/lerobot/aloha_sim_transfer_cube_human) run | **1.32 s** median for 20,000 frames. Pinned OpenPI took 470.11 s. [PR 1100](https://github.com/Physical-Intelligence/openpi/pull/1100) with video decoding skipped and four processes took 18.69 s |
+| Compare against five official configurations | All **456** scalar values matched exactly on the [tested inputs](bench/expected). Check the [scope of each test](bench) |
+
+These are statistics generation measurements on one CPU host. Timing includes imports. The network result applies to embedded camera columns. With separate MP4 files the Parquet itself can be mostly numeric.
+
+## Try it on public data
+
+This reads one 300-frame ALOHA episode. The prefix mode is diagnostic and cannot write a training asset.
+
+```sh
+uvx --from git+https://github.com/sige0002/normprobe.git normprobe \
+  hf://physical-intelligence/aloha_pen_uncap_diverse \
+  --profile pi0_aloha_pen_uncap --first-files 1 --budget-mib 2
+```
+
+For repeated use, install with `python -m pip install git+https://github.com/sige0002/normprobe.git`. To write a full file from a pinned dataset, use a fresh filename.
+
+```sh
+normprobe hf://lerobot/aloha_sim_transfer_cube_human \
+  --revision 6a43d500f101255823a9d2b9dc244eeb01a2cd31 \
+  --profile pi0_aloha_sim -o norm_stats.json --report audit.json
+```
+
+A local run only needs `meta/info.json` and the Parquet shards under `data/`. Check the statistics that ship with a checkpoint before changing a training or inference pipeline.
+
+```sh
+normprobe ./my-dataset --profile pi0_aloha_sim \
+  --check ./assets/norm_stats.json --atol 1e-6 --report comparison.json
+```
+
+The report lists each differing field, axis, stored value and computed value. A change in horizon, batch size, coordinate signs, gripper convention or action representation can change the result. Check your training config before replacing any file.
+
+| Exit | Meaning |
+| --- | --- |
+| 0 | Calculation completed. A requested comparison matched within the absolute tolerance |
+| 1 | Valid statistics differ. Inspect the report. No new training asset was written |
+| 2 | Invalid input, incompatible shape, unsupported data, network or output failure |
+
+Output files must be new. Without `-o` nothing is written except an optional `--report`. Warnings describe the dataset or estimator and are independent of comparison status.
+
+## Choose the exact input transform
+
+Presets follow [OpenPI configuration 215abfb](https://github.com/Physical-Intelligence/openpi/blob/215abfb217dbac7d5f1273282331b9b1866c0479/src/openpi/training/config.py). The numbers in the last column are zero-based action axes. Each selected axis subtracts the **current state of the window's first frame** from every future command. Grippers remain absolute.
+
+| `--profile` | Horizon | Batch | State / action widths | Delta axes |
+| --- | ---: | ---: | --- | --- |
+| `pi0_aloha_sim` | 50 | 32 | 14 / 14 | None |
+| `pi0_aloha_pen_uncap` | 50 | 32 | 14 / 14 | 0–5, 7–12 |
+| `pi05_aloha_pen_uncap` | 50 | 64 | 14 / 14 | 0–5, 7–12 |
+| `pi0_libero` | 50 | 32 | 8 / 7 | 0–5 |
+| `pi05_libero` | 10 | 256 | 8 / 7 | None |
+
+ALOHA presets use `observation.state` and `action` with OpenPI's joint sign flips and distinct conversions for measured and commanded grippers. LIBERO uses `state` and `actions`. A matching width alone cannot establish compatible joint order or physical units.
+
+For other arms, specify the transform in your training script. This example uses five relative axes and an absolute gripper, with no ALOHA conversion.
+
+```sh
+normprobe ./my-dataset --profile custom --batch-size 32 --horizon 50 \
+  --state observation.state --action action --delta 0,1,2,3,4 -o candidate.json
+```
+
+Use `--delta none` for absolute values. `--state`, `--action`, `--delta`, `--horizon` and `--batch-size` can also override a preset. The custom mode supports direct dense vectors and optional same-index subtraction. A custom repacking function, unit conversion or different gripper transform requires its own implementation.
+
+## Why raw percentiles differ
+
+1. A frame can appear in many overlapping future windows. A window that reaches the end of an episode repeats the final action. The 20,000-frame example contains **61,250** such repetitions.
+2. The pinned training script drops a partial final batch of starting frames. These rows can still appear inside earlier windows. NormProbe keeps those future actions, including across shard boundaries.
+3. [OpenPI's estimator](https://github.com/Physical-Intelligence/openpi/blob/215abfb217dbac7d5f1273282331b9b1866c0479/src/openpi/shared/normalize.py) updates 5,000 bins in order. As bounds change it can [lose counts](https://github.com/Physical-Intelligence/openpi/pull/1041). Default `--estimator openpi` reproduces that behavior and reports missing counts. `--estimator keep-counts` implements the clipped rebinning in the **single-process** path of [PR 1100](https://github.com/Physical-Intelligence/openpi/pull/1100). The parallel merge has different rounding and quantiles. Use the estimator that produced your training asset.
+
+The report also flags constant axes, collapsed quantile ranges and zero estimated standard deviation despite visible variation. Matching a stored file does not validate its suitability for a robot.
+
+## Limits and cost
+
+- LeRobot v2.x with one episode per file, or v3.x with ordered numerical shards. The pinned OpenPI loader itself targets v2. NormProbe applies the same numerical conventions to v3. The pinned v2.1 and v3 transfer cube datasets produced identical values.
+- Dense float32 state/action vectors and contiguous `index`, `episode_index` and `frame_index` from zero. Consecutive timestamps within each episode must agree with FPS to 0.0001 s. Row indices and totals drive the check. It does not inspect task, image or episode metadata files.
+- Full ordered passes only. Shuffled subsets, weights, RLDS, arbitrary preprocessing and distributed merges are outside scope. `--first-files N` only inspects an ordered prefix of v2 files. The reader keeps projected columns from a bounded number of files in RAM.
+- Anonymous public Hub access. Revision names resolve to a commit before reading. `--workers` controls concurrent file reads. `--budget-mib` defaults to 128 MiB of response payloads. This counts consumed Hub metadata, footers and projected bytes. HTTP headers, TLS, transport overhead and unconsumed redirect bodies are excluded. A range may include a small gap or bytes near an image column. NormProbe never decodes images. A server that ignores byte ranges for a file over 64 KiB causes an error.
+- Local inputs stay local. Use trusted datasets. Check the upstream licenses before using data. The sample measurements and [reproduction guide](bench) identify the exact revisions, host, limitations and other tools.
+
+[Apache 2.0](LICENSE) · [Attribution](NOTICE)
