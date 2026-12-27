@@ -1,0 +1,549 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <meta
+    http-equiv="Content-Security-Policy"
+    content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"
+  />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>NormProbe · Checkpoint comparison</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    :root {
+      font:
+        16px/1.45 system-ui,
+        sans-serif;
+      color: #183839;
+      background: #f4f6f4;
+    }
+    body {
+      max-width: 1030px;
+      margin: auto;
+      padding: 24px clamp(12px, 3vw, 32px) 50px;
+      overflow-wrap: anywhere;
+    }
+    header,
+    nav,
+    .tools {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    h1,
+    h2,
+    p {
+      margin: 0;
+    }
+    h1 {
+      font-size: clamp(1.7rem, 4vw, 2.7rem);
+      letter-spacing: -0.045em;
+      line-height: 1.2;
+      margin: 19px 0 8px;
+    }
+    h2 {
+      font-size: 1.12rem;
+      margin: 0 0 6px;
+    }
+    p,
+    .muted {
+      color: #506568;
+      font-size: 0.9rem;
+    }
+    small,
+    header strong {
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      font-size: 0.75rem;
+    }
+    header strong {
+      font-size: 0.94rem;
+      color: #07594e;
+    }
+    #info {
+      font-size: 1rem;
+    }
+    #warning {
+      color: #8c4400;
+      margin-top: 7px;
+      font-weight: 600;
+    }
+    button,
+    select,
+    .open {
+      background: white;
+      color: inherit;
+      border-radius: 7px;
+      font: inherit;
+      border: 1px solid #b2c5c3;
+      padding: 7px 12px;
+      cursor: pointer;
+      max-width: 100%;
+    }
+    button[aria-pressed="true"] {
+      background: #153f3d;
+      color: white;
+      border-color: #153f3d;
+    }
+    button:hover,
+    .open:hover {
+      box-shadow: 0 0 0 1px #29796d;
+    }
+    button:focus-visible,
+    select:focus-visible,
+    .open:focus-within {
+      outline: 3px solid #0067bb;
+      outline-offset: 2px;
+    }
+    .open {
+      position: relative;
+      font-size: 0.85rem;
+      font-weight: 600;
+    }
+    input {
+      position: absolute;
+      inset: 0;
+      opacity: 0;
+      width: 100%;
+      cursor: pointer;
+    }
+    nav {
+      margin: 24px 0 12px;
+    }
+    .tools {
+      gap: 6px;
+    }
+    #top,
+    #details {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
+      gap: 12px;
+    }
+    article,
+    section {
+      background: white;
+      border: 1px solid #d7e1dd;
+      border-radius: 12px;
+      padding: 17px;
+      min-width: 0;
+    }
+    article {
+      border-top: 4px solid var(--accent);
+    }
+    article b {
+      display: block;
+      color: var(--accent);
+      font-size: 1.68rem;
+      font-variant-numeric: tabular-nums;
+    }
+    article strong {
+      font-size: 0.97rem;
+    }
+    section {
+      margin: 16px 0;
+    }
+    #chart {
+      margin-top: 16px;
+      display: grid;
+      gap: 4px;
+    }
+    .row {
+      display: grid;
+      grid-template-columns: 54px 1fr;
+      align-items: center;
+      gap: 6px;
+      text-align: left;
+      padding: 6px 8px;
+      border: 1px solid transparent;
+    }
+    .row[aria-pressed="true"] {
+      color: inherit;
+      background: #edf4f1;
+      border-color: #acbeba;
+    }
+    .stack {
+      min-width: 0;
+      display: grid;
+      gap: 3px;
+    }
+    .line {
+      display: grid;
+      grid-template-columns: 1fr 72px;
+      gap: 8px;
+      align-items: center;
+      text-align: right;
+      font-size: 0.84rem;
+      font-variant-numeric: tabular-nums;
+    }
+    .track {
+      display: block;
+      background: #edf0ef;
+      border-radius: 3px;
+      height: 9px;
+      overflow: hidden;
+    }
+    .bar {
+      display: block;
+      background: var(--accent);
+      height: 100%;
+    }
+    #details {
+      margin-bottom: 20px;
+    }
+    .trace {
+      font-size: 1rem;
+      color: #163b39;
+      font-weight: 600;
+      margin: 8px 0;
+    }
+    footer {
+      padding: 12px 0;
+      border-top: 1px solid #c5d5ce;
+    }
+    #err {
+      color: #8c2b18;
+      font-weight: 700;
+    }
+    @media (max-width: 550px) {
+      section,
+      article {
+        padding: 12px;
+      }
+      .row {
+        grid-template-columns: 36px 1fr;
+        padding: 6px 4px;
+      }
+      .line {
+        grid-template-columns: 1fr 62px;
+        font-size: 0.77rem;
+      }
+    }
+  </style>
+  <header>
+    <strong>NormProbe &nbsp; / &nbsp; Offline</strong>
+    <div class="tools">
+      <button id="reset" style="font-size: 0.85rem">Reset</button
+      ><label class="open"
+        >Open inspection JSON<input
+          id="file"
+          type="file"
+          accept=".json,application/json"
+      /></label>
+    </div>
+  </header>
+  <h1>Which inputs change scale?</h1>
+  <p id="err" role="alert"></p>
+  <noscript>Enable JavaScript to view this report.</noscript>
+  <main id="dashboard" hidden>
+    <p id="info"></p>
+    <p id="coverage"></p>
+    <p id="warning"></p>
+    <nav>
+      <div class="tools">
+        <button id="actions">Actions</button><button id="state">State</button>
+      </div>
+      <strong id="limit"></strong>
+    </nav>
+    <div id="top"></div>
+    <section>
+      <div class="tools">
+        <h2>Threshold crossings by axis</h2>
+        <label class="muted"
+          >Show peak for
+          <select id="axis"></select
+        ></label>
+      </div>
+      <p id="guide"></p>
+      <div id="chart"></div>
+    </section>
+    <h2 id="title"></h2>
+    <p>
+      Each file can peak on a different row. Episode and frame numbers start at
+      zero.
+    </p>
+    <div id="details" aria-live="polite"></div>
+    <footer>
+      <p>
+        Counts include repeated values in overlapping windows and terminal
+        padding. These thresholds are diagnostic. They do not clip values or
+        measure policy performance. Check units, transforms and joint order
+        before choosing an asset.
+      </p>
+      <p style="margin-top: 8px">
+        This page contains the original inspection report. Files you open are
+        read locally in memory. No requests are made. Reset restores the
+        embedded report.
+      </p>
+    </footer>
+  </main>
+  <script id="data" type="application/json">
+    {"schema":"normprobe.inspect.v1","profile":{"name":"pi0_aloha_pen_uncap","horizon":50,"batch_size":32,"delta":[0,1,2,3,4,5,7,8,9,10,11,12],"aloha":true,"state":"observation.state","action":"action","widths":[14,14]},"normalization":"zscore","epsilon":1e-06,"abs_threshold":3,"frames":300,"anchors":288,"padded_actions":703,"episodes":1,"discarded_anchors":12,"episodes_without_anchors":[],"files":1,"partial":true,"read":{"requests":16,"bytes":80806,"parquet_bytes":35586,"source_bytes":576308575},"commit":"e82d8b40b8ac66c0b40273dd80a077dfc40b732e","assets":{"openpi://pi0_aloha_pen_uncap":{"state":{"width":14,"stored_width":32,"ignored_zero_axes":18,"vectors":288,"scalars":4032,"observed_span_le_epsilon":[],"scale_le_epsilon":[],"beyond":42,"beyond_by_offset":[42],"outside_quantiles":null,"largest_peak_axis":6,"axes":[{"axis":0,"observed_min":0.0,"observed_max":0.10431069880723953,"beyond":0,"outside_quantiles":null,"peak":{"anchor":34,"offset":0,"value":0.0,"normalized":-0.3050226059048236,"episode_index":0,"frame_index":34,"source_frame_index":34},"active_scale":0.2981235384941101},{"axis":1,"observed_min":0.46786415576934814,"observed_max":0.9618059992790222,"beyond":0,"outside_quantiles":null,"peak":{"anchor":0,"offset":0,"value":0.9618059992790222,"normalized":0.8356532077683152,"episode_index":0,"frame_index":0,"source_frame_index":0},"active_scale":0.5875609517097473},{"axis":2,"observed_min":-1.2241166830062866,"observed_max":-1.1198060512542725,"beyond":0,"outside_quantiles":null,"peak":{"anchor":265,"offset":0,"value":-1.2241166830062866,"normalized":-0.9542715993514423,"episode_index":0,"frame_index":265,"source_frame_index":265},"active_scale":0.5399824976921082},{"axis":3,"observed_min":-0.07516506314277649,"observed_max":0.0015339808305725455,"beyond":0,"outside_quantiles":null,"peak":{"anchor":83,"offset":0,"value":-0.07516506314277649,"normalized":-0.611672862490126,"episode_index":0,"frame_index":83,"source_frame_index":83},"active_scale":0.2838532328605652},{"axis":4,"observed_min":-0.2914563715457916,"observed_max":-0.026077674701809883,"beyond":0,"outside_quantiles":null,"peak":{"anchor":0,"offset":0,"value":-0.2914563715457916,"normalized":-1.5468906690504014,"episode_index":0,"frame_index":0,"source_frame_index":0},"active_scale":0.4769848585128784},{"axis":5,"observed_min":-0.006135923322290182,"observed_max":0.0015339808305725455,"beyond":0,"outside_quantiles":null,"peak":{"anchor":174,"offset":0,"value":0.0015339808305725455,"normalized":0.506897093476271,"episode_index":0,"frame_index":174,"source_frame_index":174},"active_scale":0.4568907916545868},{"axis":6,"observed_min":-0.724429898546886,"observed_max":0.7641834453370525,"beyond":42,"outside_quantiles":null,"peak":{"anchor":1,"offset":0,"value":-0.724429898546886,"normalized":-3.217010565483048,"episode_index":0,"frame_index":1,"source_frame_index":1},"active_scale":0.3795894682407379},{"axis":7,"observed_min":-0.13192234933376312,"observed_max":0.0015339808305725455,"beyond":0,"outside_quantiles":null,"peak":{"anchor":0,"offset":0,"value":0.0015339808305725455,"normalized":0.21181238431994318,"episode_index":0,"frame_index":0,"source_frame_index":0},"active_scale":0.3157930374145508},{"axis":8,"observed_min":-0.24236896634101868,"observed_max":0.9648739695549011,"beyond":0,"outside_quantiles":null,"peak":{"anchor":0,"offset":0,"value":0.9648739695549011,"normalized":1.2302614324751802,"episode_index":0,"frame_index":0,"source_frame_index":0},"active_scale":0.5589326620101929},{"axis":9,"observed_min":-1.1704273223876953,"observed_max":-0.46479618549346924,"beyond":0,"outside_quantiles":null,"peak":{"anchor":0,"offset":0,"value":-1.1704273223876953,"normalized":-1.1609320298985177,"episode_index":0,"frame_index":0,"source_frame_index":0},"active_scale":0.5273948311805725},{"axis":10,"observed_min":-0.13192234933376312,"observed_max":0.0,"beyond":0,"outside_quantiles":null,"peak":{"anchor":24,"offset":0,"value":0.0,"normalized":0.2513495296587104,"episode_index":0,"frame_index":24,"source_frame_index":24},"active_scale":0.3175123333930969},{"axis":11,"observed_min":-0.2929903268814087,"observed_max":0.1089126393198967,"beyond":0,"outside_quantiles":null,"peak":{"anchor":5,"offset":0,"value":-0.2929903268814087,"normalized":-1.670651643352443,"episode_index":0,"frame_index":5,"source_frame_index":5},"active_scale":0.4825332760810852},{"axis":12,"observed_min":-0.010737866163253784,"observed_max":0.012271846644580364,"beyond":0,"outside_quantiles":null,"peak":{"anchor":208,"offset":0,"value":-0.010737866163253784,"normalized":-0.43475359051380036,"episode_index":0,"frame_index":208,"source_frame_index":208},"active_scale":0.5743520855903625},{"axis":13,"observed_min":-0.37141574459186544,"observed_max":0.5812970582512051,"beyond":0,"outside_quantiles":null,"peak":{"anchor":0,"offset":0,"value":-0.37141574459186544,"normalized":-2.324170473876818,"episode_index":0,"frame_index":0,"source_frame_index":0},"active_scale":0.3592356741428375}]},"actions":{"width":14,"stored_width":32,"ignored_zero_axes":18,"vectors":14400,"scalars":201600,"observed_span_le_epsilon":[],"scale_le_epsilon":[],"beyond":2719,"beyond_by_offset":[91,89,87,85,83,81,79,77,75,73,71,69,67,65,63,61,59,57,55,53,51,49,47,45,43,50,50,51,51,51,50,50,49,47,46,44,43,41,40,38,37,37,36,35,35,34,33,33,32,31],"outside_quantiles":null,"largest_peak_axis":8,"axes":[{"axis":0,"observed_min":-0.009203888475894928,"observed_max":0.05675728991627693,"beyond":0,"outside_quantiles":null,"peak":{"anchor":163,"offset":49,"value":0.05675728991627693,"normalized":0.5127417739541076,"episode_index":0,"frame_index":163,"source_frame_index":212},"active_scale":0.11045020073652267},{"axis":1,"observed_min":-0.3727573752403259,"observed_max":0.2868543863296509,"beyond":0,"outside_quantiles":null,"peak":{"anchor":40,"offset":49,"value":-0.3727573752403259,"normalized":-2.187659267221411,"episode_index":0,"frame_index":40,"source_frame_index":89},"active_scale":0.17611068487167358},{"axis":2,"observed_min":-0.09203875064849854,"observed_max":0.05522334575653076,"beyond":0,"outside_quantiles":null,"peak":{"anchor":226,"offset":48,"value":-0.09203875064849854,"normalized":-0.7245715716250016,"episode_index":0,"frame_index":226,"source_frame_index":274},"active_scale":0.15441367030143738},{"axis":3,"observed_min":-0.07056311948690563,"observed_max":0.0015339851379394531,"beyond":0,"outside_quantiles":null,"peak":{"anchor":19,"offset":49,"value":-0.07056311948690563,"normalized":-0.5847075370248604,"episode_index":0,"frame_index":19,"source_frame_index":68},"active_scale":0.1229512095451355},{"axis":4,"observed_min":-0.13805826753377914,"observed_max":0.2623107358813286,"beyond":0,"outside_quantiles":null,"peak":{"anchor":0,"offset":46,"value":0.2623107358813286,"normalized":1.5172538718326012,"episode_index":0,"frame_index":0,"source_frame_index":46},"active_scale":0.17716124653816223},{"axis":5,"observed_min":-0.006135923322290182,"observed_max":0.006135923322290182,"beyond":0,"outside_quantiles":null,"peak":{"anchor":10,"offset":8,"value":-0.006135923322290182,"normalized":-0.04276036944202241,"episode_index":0,"frame_index":10,"source_frame_index":18},"active_scale":0.16023924946784973},{"axis":6,"observed_min":-1.3113452877663074,"observed_max":0.8272051030695441,"beyond":820,"outside_quantiles":null,"peak":{"anchor":0,"offset":3,"value":-1.3113452877663074,"normalized":-4.439477758939651,"episode_index":0,"frame_index":0,"source_frame_index":3},"active_scale":0.4079183042049408},{"axis":7,"observed_min":-0.0951068140566349,"observed_max":0.03681553900241852,"beyond":0,"outside_quantiles":null,"peak":{"anchor":34,"offset":49,"value":-0.0951068140566349,"normalized":-0.7744730369173491,"episode_index":0,"frame_index":34,"source_frame_index":83},"active_scale":0.12189175188541412},{"axis":8,"observed_min":-0.8713011220097542,"observed_max":0.21322333067655563,"beyond":574,"outside_quantiles":null,"peak":{"anchor":7,"offset":49,"value":-0.8713011220097542,"normalized":-4.4650647189209804,"episode_index":0,"frame_index":7,"source_frame_index":56},"active_scale":0.1991070955991745},{"axis":9,"observed_min":-0.13499033451080322,"observed_max":0.40190303325653076,"beyond":0,"outside_quantiles":null,"peak":{"anchor":7,"offset":49,"value":0.40190303325653076,"normalized":2.150542518505479,"episode_index":0,"frame_index":7,"source_frame_index":56},"active_scale":0.1783520132303238},{"axis":10,"observed_min":-0.07056311517953873,"observed_max":0.01840776577591896,"beyond":0,"outside_quantiles":null,"peak":{"anchor":24,"offset":31,"value":-0.07056311517953873,"normalized":-0.47611935269815975,"episode_index":0,"frame_index":24,"source_frame_index":55},"active_scale":0.15127407014369965},{"axis":11,"observed_min":-0.05982525274157524,"observed_max":0.2761165630072355,"beyond":0,"outside_quantiles":null,"peak":{"anchor":23,"offset":49,"value":0.2761165630072355,"normalized":1.4243200322829044,"episode_index":0,"frame_index":23,"source_frame_index":72},"active_scale":0.19766294956207275},{"axis":12,"observed_min":-0.01687378901988268,"observed_max":0.018407770432531834,"beyond":0,"outside_quantiles":null,"peak":{"anchor":208,"offset":32,"value":0.018407770432531834,"normalized":0.09026466318504843,"episode_index":0,"frame_index":208,"source_frame_index":240},"active_scale":0.19989325106143951},{"axis":13,"observed_min":-1.0978714511614291,"observed_max":0.6289794364333156,"beyond":1325,"outside_quantiles":null,"peak":{"anchor":0,"offset":6,"value":-1.0978714511614291,"normalized":-3.9823561882931156,"episode_index":0,"frame_index":0,"source_frame_index":6},"active_scale":0.3901549279689789}]}},"openpi://pi0_aloha_sim":{"state":{"width":14,"stored_width":32,"ignored_zero_axes":18,"vectors":288,"scalars":4032,"observed_span_le_epsilon":[],"scale_le_epsilon":[],"beyond":137,"beyond_by_offset":[137],"outside_quantiles":607,"largest_peak_axis":0,"axes":[{"axis":0,"observed_min":0.0,"observed_max":0.10431069880723953,"beyond":137,"outside_quantiles":168,"peak":{"anchor":246,"offset":0,"value":0.10431069880723953,"normalized":9.163658980139783,"episode_index":0,"frame_index":246,"source_frame_index":246},"active_scale":0.012189914472401142},{"axis":1,"observed_min":0.46786415576934814,"observed_max":0.9618059992790222,"beyond":0,"outside_quantiles":31,"peak":{"anchor":0,"offset":0,"value":0.9618059992790222,"normalized":1.1088927320324582,"episode_index":0,"frame_index":0,"source_frame_index":0},"active_scale":0.2975257933139801},{"axis":2,"observed_min":-1.2241166830062866,"observed_max":-1.1198060512542725,"beyond":0,"outside_quantiles":0,"peak":{"anchor":265,"offset":0,"value":-1.2241166830062866,"normalized":-1.1269366620657484,"episode_index":0,"frame_index":265,"source_frame_index":265},"active_scale":0.1672133356332779},{"axis":3,"observed_min":-0.07516506314277649,"observed_max":0.0015339808305725455,"beyond":0,"outside_quantiles":6,"peak":{"anchor":0,"offset":0,"value":0.0015339808305725455,"normalized":1.094389982661071,"episode_index":0,"frame_index":0,"source_frame_index":0},"active_scale":0.047336891293525696},{"axis":4,"observed_min":-0.2914563715457916,"observed_max":-0.026077674701809883,"beyond":0,"outside_quantiles":281,"peak":{"anchor":51,"offset":0,"value":-0.026077674701809883,"normalized":2.933388045060287,"episode_index":0,"frame_index":51,"source_frame_index":51},"active_scale":0.14860345423221588},{"axis":5,"observed_min":-0.006135923322290182,"observed_max":0.0015339808305725455,"beyond":0,"outside_quantiles":0,"peak":{"anchor":174,"offset":0,"value":0.0015339808305725455,"normalized":0.8671526424235982,"episode_index":0,"frame_index":174,"source_frame_index":174},"active_scale":0.08788292855024338},{"axis":6,"observed_min":-0.724429898546886,"observed_max":0.7641834453370525,"beyond":0,"outside_quantiles":0,"peak":{"anchor":77,"offset":0,"value":0.7641834453370525,"normalized":1.544777370192588,"episode_index":0,"frame_index":77,"source_frame_index":77},"active_scale":0.5118863582611084},{"axis":7,"observed_min":-0.13192234933376312,"observed_max":0.0015339808305725455,"beyond":0,"outside_quantiles":0,"peak":{"anchor":99,"offset":0,"value":-0.13192234933376312,"normalized":-0.9121622463640173,"episode_index":0,"frame_index":99,"source_frame_index":99},"active_scale":0.10498898476362228},{"axis":8,"observed_min":-0.24236896634101868,"observed_max":0.9648739695549011,"beyond":0,"outside_quantiles":37,"peak":{"anchor":0,"offset":0,"value":0.9648739695549011,"normalized":2.2655673605216826,"episode_index":0,"frame_index":0,"source_frame_index":0},"active_scale":0.27932876348495483},{"axis":9,"observed_min":-1.1704273223876953,"observed_max":-0.46479618549346924,"beyond":0,"outside_quantiles":84,"peak":{"anchor":207,"offset":0,"value":-0.46479618549346924,"normalized":2.4267964659713623,"episode_index":0,"frame_index":207,"source_frame_index":207},"active_scale":0.18093571066856384},{"axis":10,"observed_min":-0.13192234933376312,"observed_max":0.0,"beyond":0,"outside_quantiles":0,"peak":{"anchor":24,"offset":0,"value":0.0,"normalized":0.8292214834235615,"episode_index":0,"frame_index":24,"source_frame_index":24},"active_scale":0.26604175567626953},{"axis":11,"observed_min":-0.2929903268814087,"observed_max":0.1089126393198967,"beyond":0,"outside_quantiles":0,"peak":{"anchor":140,"offset":0,"value":0.1089126393198967,"normalized":1.3753979627837847,"episode_index":0,"frame_index":140,"source_frame_index":140},"active_scale":0.3046579658985138},{"axis":12,"observed_min":-0.010737866163253784,"observed_max":0.012271846644580364,"beyond":0,"outside_quantiles":0,"peak":{"anchor":142,"offset":0,"value":0.012271846644580364,"normalized":0.4663850752711521,"episode_index":0,"frame_index":142,"source_frame_index":142},"active_scale":0.5298546552658081},{"axis":13,"observed_min":-0.37141574459186544,"observed_max":0.5812970582512051,"beyond":0,"outside_quantiles":0,"peak":{"anchor":0,"offset":0,"value":-0.37141574459186544,"normalized":-1.5627087817969707,"episode_index":0,"frame_index":0,"source_frame_index":0},"active_scale":0.4263898432254791}]},"actions":{"width":14,"stored_width":32,"ignored_zero_axes":18,"vectors":14400,"scalars":201600,"observed_span_le_epsilon":[],"scale_le_epsilon":[],"beyond":43250,"beyond_by_offset":[864,864,864,864,860,857,855,848,844,842,839,832,827,824,823,816,824,830,834,835,837,839,839,841,845,846,846,846,848,854,858,861,863,866,869,878,886,902,906,905,908,912,916,917,916,919,919,920,921,921],"outside_quantiles":66888,"largest_peak_axis":9,"axes":[{"axis":0,"observed_min":-0.009203888475894928,"observed_max":0.05675728991627693,"beyond":1814,"outside_quantiles":4630,"peak":{"anchor":163,"offset":49,"value":0.05675728991627693,"normalized":4.9882382292124126,"episode_index":0,"frame_index":163,"source_frame_index":212},"active_scale":0.01293001975864172},{"axis":1,"observed_min":-0.3727573752403259,"observed_max":0.2868543863296509,"beyond":656,"outside_quantiles":12881,"peak":{"anchor":40,"offset":49,"value":-0.3727573752403259,"normalized":-3.4057616300420093,"episode_index":0,"frame_index":40,"source_frame_index":89},"active_scale":0.28742891550064087},{"axis":2,"observed_min":-0.09203875064849854,"observed_max":0.05522334575653076,"beyond":14400,"outside_quantiles":14400,"peak":{"anchor":131,"offset":49,"value":0.05522334575653076,"normalized":6.5371606547500765,"episode_index":0,"frame_index":131,"source_frame_index":180},"active_scale":0.1648641675710678},{"axis":3,"observed_min":-0.07056311948690563,"observed_max":0.0015339851379394531,"beyond":0,"outside_quantiles":1709,"peak":{"anchor":102,"offset":49,"value":0.0015339851379394531,"normalized":1.1196558443810052,"episode_index":0,"frame_index":102,"source_frame_index":151},"active_scale":0.04626358672976494},{"axis":4,"observed_min":-0.13805826753377914,"observed_max":0.2623107358813286,"beyond":10953,"outside_quantiles":14400,"peak":{"anchor":0,"offset":46,"value":0.2623107358813286,"normalized":5.14458397010491,"episode_index":0,"frame_index":0,"source_frame_index":46},"active_scale":0.14513322710990906},{"axis":5,"observed_min":-0.006135923322290182,"observed_max":0.006135923322290182,"beyond":0,"outside_quantiles":0,"peak":{"anchor":121,"offset":49,"value":0.006135923322290182,"normalized":0.9422217094034573,"episode_index":0,"frame_index":121,"source_frame_index":170},"active_scale":0.08810549974441528},{"axis":6,"observed_min":-1.3113452877663074,"observed_max":0.8272051030695441,"beyond":0,"outside_quantiles":861,"peak":{"anchor":0,"offset":3,"value":-1.3113452877663074,"normalized":-1.8794425908690724,"episode_index":0,"frame_index":0,"source_frame_index":3},"active_scale":0.5874306559562683},{"axis":7,"observed_min":-0.0951068140566349,"observed_max":0.03681553900241852,"beyond":0,"outside_quantiles":0,"peak":{"anchor":148,"offset":47,"value":0.03681553900241852,"normalized":0.7273577161759872,"episode_index":0,"frame_index":148,"source_frame_index":195},"active_scale":0.10548636317253113},{"axis":8,"observed_min":-0.8713011220097542,"observed_max":0.21322333067655563,"beyond":1027,"outside_quantiles":2232,"peak":{"anchor":7,"offset":49,"value":-0.8713011220097542,"normalized":-4.797405356926838,"episode_index":0,"frame_index":7,"source_frame_index":56},"active_scale":0.2450343370437622},{"axis":9,"observed_min":-0.13499033451080322,"observed_max":0.40190303325653076,"beyond":14400,"outside_quantiles":14400,"peak":{"anchor":7,"offset":49,"value":0.40190303325653076,"normalized":7.541281156539801,"episode_index":0,"frame_index":7,"source_frame_index":56},"active_scale":0.17090803384780884},{"axis":10,"observed_min":-0.07056311517953873,"observed_max":0.01840776577591896,"beyond":0,"outside_quantiles":0,"peak":{"anchor":86,"offset":49,"value":0.01840776577591896,"normalized":0.936171965936588,"episode_index":0,"frame_index":86,"source_frame_index":135},"active_scale":0.2622119188308716},{"axis":11,"observed_min":-0.05982525274157524,"observed_max":0.2761165630072355,"beyond":0,"outside_quantiles":0,"peak":{"anchor":23,"offset":49,"value":0.2761165630072355,"normalized":1.962552467246829,"episode_index":0,"frame_index":23,"source_frame_index":72},"active_scale":0.3093552887439728},{"axis":12,"observed_min":-0.01687378901988268,"observed_max":0.018407770432531834,"beyond":0,"outside_quantiles":0,"peak":{"anchor":208,"offset":32,"value":0.018407770432531834,"normalized":0.4465576881957686,"episode_index":0,"frame_index":208,"source_frame_index":240},"active_scale":0.5430899262428284},{"axis":13,"observed_min":-1.0978714511614291,"observed_max":0.6289794364333156,"beyond":0,"outside_quantiles":1375,"peak":{"anchor":0,"offset":6,"value":-1.0978714511614291,"normalized":-1.7891284128375955,"episode_index":0,"frame_index":0,"source_frame_index":6},"active_scale":0.7282884120941162}]}}},"numpy":"2.5.5","pyarrow":"27.0.0","checkpoints":{"openpi://pi0_aloha_pen_uncap":{"sha256":"a00d37c6f90ef73c36d6910d62c9800bac49c07f34681c96f995ab56d9231d91","url":"https://storage.googleapis.com/openpi-assets/checkpoints/pi0_aloha_pen_uncap/assets/trossen/norm_stats.json?generation=1748456806327898","bytes":2797},"openpi://pi0_aloha_sim":{"sha256":"ee0bab07a3401239ca5075ea82b38ebaa2375c9dadb5e8458c275e0a4ef10c4d","url":"https://storage.googleapis.com/openpi-assets/checkpoints/pi0_aloha_sim/assets/lerobot/aloha_sim_transfer_cube_human/norm_stats.json?generation=1748456809035630","bytes":5375}},"repo":"hf://physical-intelligence/aloha_pen_uncap_diverse"}
+  </script>
+  <script>
+    "use strict";
+    const get = (id) => document.getElementById(id);
+    const fmt = (n) => n.toLocaleString("en-US");
+    const pct = (n, d) => ((100 * n) / d).toFixed(3) + "%";
+    const value = (n) => Number(n.toPrecision(6)).toString();
+    const colors = ["#067567", "#a74b23", "#315eae", "#79529e", "#75620f"];
+    let report,
+      group,
+      current,
+      views,
+      pending = 0;
+    function put(parent, tag, text, cls) {
+      const el = document.createElement(tag);
+      if (text !== null) el.textContent = text;
+      if (cls) el.className = cls;
+      parent.append(el);
+      return el;
+    }
+    function needed(ok) {
+      if (!ok) throw Error("Invalid report");
+    }
+    function check(r) {
+      needed(
+        r.schema === "normprobe.inspect.v1" &&
+          r.profile &&
+          r.assets &&
+          Object.keys(r.assets).length,
+      );
+      needed(
+        (r.normalization === "zscore" && r.abs_threshold === 3) ||
+          (r.normalization === "quantile" && r.abs_threshold === 1),
+      );
+      const nat = (n) => Number.isSafeInteger(n) && n >= 0;
+      needed(
+        [
+          r.anchors,
+          r.frames,
+          r.padded_actions,
+          r.discarded_anchors,
+          r.episodes,
+        ].every(nat),
+      );
+      needed(r.anchors > 0 && r.anchors + r.discarded_anchors === r.frames);
+      for (const key of ["actions", "state"]) {
+        const first = Object.values(r.assets)[0][key];
+        for (const a of Object.values(r.assets)) {
+          const s = a[key];
+          needed(
+            s.width === first.width && s.width > 0 && s.axes.length === s.width,
+          );
+          needed(
+            nat(s.vectors) &&
+              s.vectors === first.vectors &&
+              s.vectors > 0 &&
+              s.scalars === s.vectors * s.width,
+          );
+          needed(
+            nat(s.beyond) &&
+              s.beyond === s.axes.reduce((n, ax) => n + ax.beyond, 0),
+          );
+          needed(Array.isArray(s.scale_le_epsilon));
+          s.axes.forEach((ax, i) => {
+            const p = ax.peak;
+            needed(ax.axis === i && nat(ax.beyond) && ax.beyond <= s.vectors);
+            needed(
+              [
+                p.episode_index,
+                p.frame_index,
+                p.source_frame_index,
+                p.anchor,
+                p.offset,
+              ].every(nat),
+            );
+            needed(
+              [p.normalized, p.value, ax.active_scale].every(Number.isFinite),
+            );
+          });
+        }
+      }
+    }
+    function choose(i) {
+      current = i;
+      get("axis").value = String(i);
+      Array.from(get("chart").children).forEach((b, j) =>
+        b.setAttribute("aria-pressed", String(i === j)),
+      );
+      get("title").textContent = "Axis " + i + " · largest absolute response";
+      const box = get("details");
+      box.replaceChildren();
+      views.forEach(([name, s], j) => {
+        const ax = s.axes[i],
+          p = ax.peak;
+        const card = put(box, "article", null);
+        card.style.setProperty("--accent", colors[j % colors.length]);
+        put(card, "strong", j + 1 + " · " + name);
+        put(card, "b", value(p.normalized));
+        put(
+          card,
+          "p",
+          "Input " + value(p.value) + " · scale " + value(ax.active_scale),
+        );
+        put(
+          card,
+          "p",
+          "Episode " +
+            p.episode_index +
+            " · source frame " +
+            p.source_frame_index,
+          "trace",
+        );
+        put(
+          card,
+          "p",
+          "Anchor frame " +
+            p.frame_index +
+            " · offset " +
+            p.offset +
+            " · global anchor " +
+            p.anchor,
+        );
+        put(
+          card,
+          "p",
+          fmt(ax.beyond) +
+            " / " +
+            fmt(s.vectors) +
+            " beyond threshold on this axis.",
+        );
+        if (ax.outside_quantiles != null)
+          put(card, "p", fmt(ax.outside_quantiles) + " outside raw q01–q99.");
+      });
+    }
+    function show(key, keep = false) {
+      group = key;
+      views = Object.entries(report.assets).map(([name, a]) => [
+        name,
+        a[group],
+      ]);
+      const width = views[0][1].width;
+      for (const k of ["actions", "state"])
+        get(k).setAttribute("aria-pressed", String(group === k));
+      get("limit").textContent = "|Normalized value| > " + report.abs_threshold;
+      const top = get("top"),
+        chart = get("chart"),
+        select = get("axis");
+      top.replaceChildren();
+      chart.replaceChildren();
+      select.replaceChildren();
+      views.forEach(([name, s], j) => {
+        const card = put(top, "article", null);
+        card.style.setProperty("--accent", colors[j % colors.length]);
+        put(card, "strong", j + 1 + " · " + name);
+        put(card, "b", pct(s.beyond, s.scalars));
+        put(
+          card,
+          "p",
+          fmt(s.beyond) + " / " + fmt(s.scalars) + " scalar occurrences",
+        );
+        put(
+          card,
+          "p",
+          s.width + " used axes · " + s.ignored_zero_axes + " unused zero axes",
+        );
+        if (s.scale_le_epsilon.length)
+          put(
+            card,
+            "strong",
+            "Scale ≤ ε on axes " + s.scale_le_epsilon.join(", "),
+          );
+      });
+      get("guide").textContent =
+        "Bars run from 0 to 100% in file order. Select an axis for its source frames below.";
+      for (let i = 0; i < width; i++) {
+        const opt = put(select, "option", "Axis " + i);
+        opt.value = String(i);
+        const b = put(chart, "button", null, "row");
+        put(b, "strong", String(i));
+        const stack = put(b, "span", null, "stack");
+        const label = ["Axis " + i];
+        views.forEach(([name, s], j) => {
+          const n = s.axes[i].beyond;
+          const line = put(stack, "span", null, "line");
+          const bar = put(
+            put(line, "span", null, "track"),
+            "span",
+            null,
+            "bar",
+          );
+          bar.style.width = (100 * n) / s.vectors + "%";
+          bar.style.setProperty("--accent", colors[j % colors.length]);
+          put(line, "span", pct(n, s.vectors));
+          label.push(name + " " + pct(n, s.vectors));
+        });
+        b.setAttribute("aria-label", label.join(", "));
+        b.onclick = () => {
+          choose(i);
+          get("title").scrollIntoView({ block: "start" });
+        };
+      }
+      const peaks = views[0][1].axes.map((ax) => Math.abs(ax.peak.normalized));
+      choose(
+        keep && current < width ? current : peaks.indexOf(Math.max(...peaks)),
+      );
+    }
+    function load(r) {
+      check(r);
+      report = r;
+      get("info").textContent =
+        (r.repo ? r.repo + " · " : "") +
+        r.profile.name +
+        " · " +
+        r.normalization;
+      get("coverage").textContent =
+        fmt(r.episodes) +
+        (r.episodes === 1 ? " episode · " : " episodes · ") +
+        fmt(r.frames) +
+        " frames · " +
+        fmt(r.anchors) +
+        " anchors · " +
+        fmt(r.discarded_anchors) +
+        " excluded · " +
+        fmt(r.padded_actions) +
+        " repeated terminal actions";
+      get("warning").textContent = r.partial
+        ? "Partial inspection. Files read from the beginning of the dataset: " +
+          r.files
+        : "";
+      get("err").textContent = "";
+      show("actions");
+      get("dashboard").hidden = false;
+    }
+    function fail() {
+      get("dashboard").hidden = true;
+      get("err").textContent =
+        "Cannot read this file. Use a NormProbe --report JSON from --inspect or --checkpoint. Reset restores the embedded example.";
+    }
+    function reset() {
+      ++pending;
+      get("file").value = "";
+      try {
+        load(JSON.parse(get("data").textContent));
+      } catch {
+        fail();
+      }
+    }
+    get("file").onchange = async (e) => {
+      const f = e.target.files[0];
+      if (!f) return;
+      const n = ++pending;
+      try {
+        const text = await f.text();
+        if (n === pending) load(JSON.parse(text));
+      } catch {
+        if (n === pending) fail();
+      }
+    };
+    get("reset").onclick = reset;
+    get("axis").onchange = (e) => choose(Number(e.target.value));
+    get("actions").onclick = () => show("actions", true);
+    get("state").onclick = () => show("state", true);
+    reset();
+  </script>
+</html>

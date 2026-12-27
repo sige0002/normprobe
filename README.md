@@ -17,6 +17,20 @@ uvx --from git+https://github.com/sige0002/normprobe.git normprobe \
 
 We read 80,806 bytes of dataset responses and 8,172 bytes of statistics. The same transformed actions exceeded three standard deviations on **1.349%** of scalar occurrences with the pen checkpoint's asset and **21.453%** with the simulation asset. The report identifies the joint and source frame behind each peak. This is a diagnostic sample with repeated actions and 12 excluded anchors. A high count alone cannot predict a control failure.
 
+## Compare the same joint across checkpoints
+
+[Download the offline example](https://raw.githubusercontent.com/sige0002/normprobe/main/docs/comparison.html) and open the saved HTML. Select **axis 2** on the Actions tab. All 14,400 values cross the threshold with the simulation asset and none do with the pen asset. Switch to State to see the difference on the input side.
+
+[![Two normalization files on the same episode. Action axis 2 changes from zero to 100 percent above the absolute z-score threshold.](docs/comparison.png)](https://raw.githubusercontent.com/sige0002/normprobe/main/docs/comparison.html)
+
+Use **Open inspection JSON** for your own `--report` from `--inspect` or `--checkpoint`. The page reads it locally. To make a standalone version that opens on your own results, run this in the Python environment where you installed NormProbe.
+
+```sh
+python -m normprobe.viewer comparison.json --out comparison.html
+```
+
+The HTML embeds the entire JSON, including paths, peak inputs and source indices. Check the contents before sharing it. This viewer displays inspection results only. Offline rendering requires JavaScript in the browser. The [browser test](bench/check_viewer.py) checks every axis at three screen widths, invalid inputs and network requests.
+
 ## Where it saves work
 
 | Task | Observed on the [benchmark inputs](bench) |

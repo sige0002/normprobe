@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "normprobe"
-version = "0.3.0"
+version = "0.3.1"
 description = "Generate and check OpenPI normalization statistics from LeRobot Parquet columns, locally or over HTTP ranges."
 requires-python = ">=3.10"
 dependencies = ["numpy>=1.26,<3","pyarrow>=16","requests>=2.32.4"]

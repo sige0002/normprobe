@@ -1,0 +1,549 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <meta
+    http-equiv="Content-Security-Policy"
+    content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"
+  />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>NormProbe · Checkpoint comparison</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    :root {
+      font:
+        16px/1.45 system-ui,
+        sans-serif;
+      color: #183839;
+      background: #f4f6f4;
+    }
+    body {
+      max-width: 1030px;
+      margin: auto;
+      padding: 24px clamp(12px, 3vw, 32px) 50px;
+      overflow-wrap: anywhere;
+    }
+    header,
+    nav,
+    .tools {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    h1,
+    h2,
+    p {
+      margin: 0;
+    }
+    h1 {
+      font-size: clamp(1.7rem, 4vw, 2.7rem);
+      letter-spacing: -0.045em;
+      line-height: 1.2;
+      margin: 19px 0 8px;
+    }
+    h2 {
+      font-size: 1.12rem;
+      margin: 0 0 6px;
+    }
+    p,
+    .muted {
+      color: #506568;
+      font-size: 0.9rem;
+    }
+    small,
+    header strong {
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      font-size: 0.75rem;
+    }
+    header strong {
+      font-size: 0.94rem;
+      color: #07594e;
+    }
+    #info {
+      font-size: 1rem;
+    }
+    #warning {
+      color: #8c4400;
+      margin-top: 7px;
+      font-weight: 600;
+    }
+    button,
+    select,
+    .open {
+      background: white;
+      color: inherit;
+      border-radius: 7px;
+      font: inherit;
+      border: 1px solid #b2c5c3;
+      padding: 7px 12px;
+      cursor: pointer;
+      max-width: 100%;
+    }
+    button[aria-pressed="true"] {
+      background: #153f3d;
+      color: white;
+      border-color: #153f3d;
+    }
+    button:hover,
+    .open:hover {
+      box-shadow: 0 0 0 1px #29796d;
+    }
+    button:focus-visible,
+    select:focus-visible,
+    .open:focus-within {
+      outline: 3px solid #0067bb;
+      outline-offset: 2px;
+    }
+    .open {
+      position: relative;
+      font-size: 0.85rem;
+      font-weight: 600;
+    }
+    input {
+      position: absolute;
+      inset: 0;
+      opacity: 0;
+      width: 100%;
+      cursor: pointer;
+    }
+    nav {
+      margin: 24px 0 12px;
+    }
+    .tools {
+      gap: 6px;
+    }
+    #top,
+    #details {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
+      gap: 12px;
+    }
+    article,
+    section {
+      background: white;
+      border: 1px solid #d7e1dd;
+      border-radius: 12px;
+      padding: 17px;
+      min-width: 0;
+    }
+    article {
+      border-top: 4px solid var(--accent);
+    }
+    article b {
+      display: block;
+      color: var(--accent);
+      font-size: 1.68rem;
+      font-variant-numeric: tabular-nums;
+    }
+    article strong {
+      font-size: 0.97rem;
+    }
+    section {
+      margin: 16px 0;
+    }
+    #chart {
+      margin-top: 16px;
+      display: grid;
+      gap: 4px;
+    }
+    .row {
+      display: grid;
+      grid-template-columns: 54px 1fr;
+      align-items: center;
+      gap: 6px;
+      text-align: left;
+      padding: 6px 8px;
+      border: 1px solid transparent;
+    }
+    .row[aria-pressed="true"] {
+      color: inherit;
+      background: #edf4f1;
+      border-color: #acbeba;
+    }
+    .stack {
+      min-width: 0;
+      display: grid;
+      gap: 3px;
+    }
+    .line {
+      display: grid;
+      grid-template-columns: 1fr 72px;
+      gap: 8px;
+      align-items: center;
+      text-align: right;
+      font-size: 0.84rem;
+      font-variant-numeric: tabular-nums;
+    }
+    .track {
+      display: block;
+      background: #edf0ef;
+      border-radius: 3px;
+      height: 9px;
+      overflow: hidden;
+    }
+    .bar {
+      display: block;
+      background: var(--accent);
+      height: 100%;
+    }
+    #details {
+      margin-bottom: 20px;
+    }
+    .trace {
+      font-size: 1rem;
+      color: #163b39;
+      font-weight: 600;
+      margin: 8px 0;
+    }
+    footer {
+      padding: 12px 0;
+      border-top: 1px solid #c5d5ce;
+    }
+    #err {
+      color: #8c2b18;
+      font-weight: 700;
+    }
+    @media (max-width: 550px) {
+      section,
+      article {
+        padding: 12px;
+      }
+      .row {
+        grid-template-columns: 36px 1fr;
+        padding: 6px 4px;
+      }
+      .line {
+        grid-template-columns: 1fr 62px;
+        font-size: 0.77rem;
+      }
+    }
+  </style>
+  <header>
+    <strong>NormProbe &nbsp; / &nbsp; Offline</strong>
+    <div class="tools">
+      <button id="reset" style="font-size: 0.85rem">Reset</button
+      ><label class="open"
+        >Open inspection JSON<input
+          id="file"
+          type="file"
+          accept=".json,application/json"
+      /></label>
+    </div>
+  </header>
+  <h1>Which inputs change scale?</h1>
+  <p id="err" role="alert"></p>
+  <noscript>Enable JavaScript to view this report.</noscript>
+  <main id="dashboard" hidden>
+    <p id="info"></p>
+    <p id="coverage"></p>
+    <p id="warning"></p>
+    <nav>
+      <div class="tools">
+        <button id="actions">Actions</button><button id="state">State</button>
+      </div>
+      <strong id="limit"></strong>
+    </nav>
+    <div id="top"></div>
+    <section>
+      <div class="tools">
+        <h2>Threshold crossings by axis</h2>
+        <label class="muted"
+          >Show peak for
+          <select id="axis"></select
+        ></label>
+      </div>
+      <p id="guide"></p>
+      <div id="chart"></div>
+    </section>
+    <h2 id="title"></h2>
+    <p>
+      Each file can peak on a different row. Episode and frame numbers start at
+      zero.
+    </p>
+    <div id="details" aria-live="polite"></div>
+    <footer>
+      <p>
+        Counts include repeated values in overlapping windows and terminal
+        padding. These thresholds are diagnostic. They do not clip values or
+        measure policy performance. Check units, transforms and joint order
+        before choosing an asset.
+      </p>
+      <p style="margin-top: 8px">
+        This page contains the original inspection report. Files you open are
+        read locally in memory. No requests are made. Reset restores the
+        embedded report.
+      </p>
+    </footer>
+  </main>
+  <script id="data" type="application/json">
+    <!--DATA-->
+  </script>
+  <script>
+    "use strict";
+    const get = (id) => document.getElementById(id);
+    const fmt = (n) => n.toLocaleString("en-US");
+    const pct = (n, d) => ((100 * n) / d).toFixed(3) + "%";
+    const value = (n) => Number(n.toPrecision(6)).toString();
+    const colors = ["#067567", "#a74b23", "#315eae", "#79529e", "#75620f"];
+    let report,
+      group,
+      current,
+      views,
+      pending = 0;
+    function put(parent, tag, text, cls) {
+      const el = document.createElement(tag);
+      if (text !== null) el.textContent = text;
+      if (cls) el.className = cls;
+      parent.append(el);
+      return el;
+    }
+    function needed(ok) {
+      if (!ok) throw Error("Invalid report");
+    }
+    function check(r) {
+      needed(
+        r.schema === "normprobe.inspect.v1" &&
+          r.profile &&
+          r.assets &&
+          Object.keys(r.assets).length,
+      );
+      needed(
+        (r.normalization === "zscore" && r.abs_threshold === 3) ||
+          (r.normalization === "quantile" && r.abs_threshold === 1),
+      );
+      const nat = (n) => Number.isSafeInteger(n) && n >= 0;
+      needed(
+        [
+          r.anchors,
+          r.frames,
+          r.padded_actions,
+          r.discarded_anchors,
+          r.episodes,
+        ].every(nat),
+      );
+      needed(r.anchors > 0 && r.anchors + r.discarded_anchors === r.frames);
+      for (const key of ["actions", "state"]) {
+        const first = Object.values(r.assets)[0][key];
+        for (const a of Object.values(r.assets)) {
+          const s = a[key];
+          needed(
+            s.width === first.width && s.width > 0 && s.axes.length === s.width,
+          );
+          needed(
+            nat(s.vectors) &&
+              s.vectors === first.vectors &&
+              s.vectors > 0 &&
+              s.scalars === s.vectors * s.width,
+          );
+          needed(
+            nat(s.beyond) &&
+              s.beyond === s.axes.reduce((n, ax) => n + ax.beyond, 0),
+          );
+          needed(Array.isArray(s.scale_le_epsilon));
+          s.axes.forEach((ax, i) => {
+            const p = ax.peak;
+            needed(ax.axis === i && nat(ax.beyond) && ax.beyond <= s.vectors);
+            needed(
+              [
+                p.episode_index,
+                p.frame_index,
+                p.source_frame_index,
+                p.anchor,
+                p.offset,
+              ].every(nat),
+            );
+            needed(
+              [p.normalized, p.value, ax.active_scale].every(Number.isFinite),
+            );
+          });
+        }
+      }
+    }
+    function choose(i) {
+      current = i;
+      get("axis").value = String(i);
+      Array.from(get("chart").children).forEach((b, j) =>
+        b.setAttribute("aria-pressed", String(i === j)),
+      );
+      get("title").textContent = "Axis " + i + " · largest absolute response";
+      const box = get("details");
+      box.replaceChildren();
+      views.forEach(([name, s], j) => {
+        const ax = s.axes[i],
+          p = ax.peak;
+        const card = put(box, "article", null);
+        card.style.setProperty("--accent", colors[j % colors.length]);
+        put(card, "strong", j + 1 + " · " + name);
+        put(card, "b", value(p.normalized));
+        put(
+          card,
+          "p",
+          "Input " + value(p.value) + " · scale " + value(ax.active_scale),
+        );
+        put(
+          card,
+          "p",
+          "Episode " +
+            p.episode_index +
+            " · source frame " +
+            p.source_frame_index,
+          "trace",
+        );
+        put(
+          card,
+          "p",
+          "Anchor frame " +
+            p.frame_index +
+            " · offset " +
+            p.offset +
+            " · global anchor " +
+            p.anchor,
+        );
+        put(
+          card,
+          "p",
+          fmt(ax.beyond) +
+            " / " +
+            fmt(s.vectors) +
+            " beyond threshold on this axis.",
+        );
+        if (ax.outside_quantiles != null)
+          put(card, "p", fmt(ax.outside_quantiles) + " outside raw q01–q99.");
+      });
+    }
+    function show(key, keep = false) {
+      group = key;
+      views = Object.entries(report.assets).map(([name, a]) => [
+        name,
+        a[group],
+      ]);
+      const width = views[0][1].width;
+      for (const k of ["actions", "state"])
+        get(k).setAttribute("aria-pressed", String(group === k));
+      get("limit").textContent = "|Normalized value| > " + report.abs_threshold;
+      const top = get("top"),
+        chart = get("chart"),
+        select = get("axis");
+      top.replaceChildren();
+      chart.replaceChildren();
+      select.replaceChildren();
+      views.forEach(([name, s], j) => {
+        const card = put(top, "article", null);
+        card.style.setProperty("--accent", colors[j % colors.length]);
+        put(card, "strong", j + 1 + " · " + name);
+        put(card, "b", pct(s.beyond, s.scalars));
+        put(
+          card,
+          "p",
+          fmt(s.beyond) + " / " + fmt(s.scalars) + " scalar occurrences",
+        );
+        put(
+          card,
+          "p",
+          s.width + " used axes · " + s.ignored_zero_axes + " unused zero axes",
+        );
+        if (s.scale_le_epsilon.length)
+          put(
+            card,
+            "strong",
+            "Scale ≤ ε on axes " + s.scale_le_epsilon.join(", "),
+          );
+      });
+      get("guide").textContent =
+        "Bars run from 0 to 100% in file order. Select an axis for its source frames below.";
+      for (let i = 0; i < width; i++) {
+        const opt = put(select, "option", "Axis " + i);
+        opt.value = String(i);
+        const b = put(chart, "button", null, "row");
+        put(b, "strong", String(i));
+        const stack = put(b, "span", null, "stack");
+        const label = ["Axis " + i];
+        views.forEach(([name, s], j) => {
+          const n = s.axes[i].beyond;
+          const line = put(stack, "span", null, "line");
+          const bar = put(
+            put(line, "span", null, "track"),
+            "span",
+            null,
+            "bar",
+          );
+          bar.style.width = (100 * n) / s.vectors + "%";
+          bar.style.setProperty("--accent", colors[j % colors.length]);
+          put(line, "span", pct(n, s.vectors));
+          label.push(name + " " + pct(n, s.vectors));
+        });
+        b.setAttribute("aria-label", label.join(", "));
+        b.onclick = () => {
+          choose(i);
+          get("title").scrollIntoView({ block: "start" });
+        };
+      }
+      const peaks = views[0][1].axes.map((ax) => Math.abs(ax.peak.normalized));
+      choose(
+        keep && current < width ? current : peaks.indexOf(Math.max(...peaks)),
+      );
+    }
+    function load(r) {
+      check(r);
+      report = r;
+      get("info").textContent =
+        (r.repo ? r.repo + " · " : "") +
+        r.profile.name +
+        " · " +
+        r.normalization;
+      get("coverage").textContent =
+        fmt(r.episodes) +
+        (r.episodes === 1 ? " episode · " : " episodes · ") +
+        fmt(r.frames) +
+        " frames · " +
+        fmt(r.anchors) +
+        " anchors · " +
+        fmt(r.discarded_anchors) +
+        " excluded · " +
+        fmt(r.padded_actions) +
+        " repeated terminal actions";
+      get("warning").textContent = r.partial
+        ? "Partial inspection. Files read from the beginning of the dataset: " +
+          r.files
+        : "";
+      get("err").textContent = "";
+      show("actions");
+      get("dashboard").hidden = false;
+    }
+    function fail() {
+      get("dashboard").hidden = true;
+      get("err").textContent =
+        "Cannot read this file. Use a NormProbe --report JSON from --inspect or --checkpoint. Reset restores the embedded example.";
+    }
+    function reset() {
+      ++pending;
+      get("file").value = "";
+      try {
+        load(JSON.parse(get("data").textContent));
+      } catch {
+        fail();
+      }
+    }
+    get("file").onchange = async (e) => {
+      const f = e.target.files[0];
+      if (!f) return;
+      const n = ++pending;
+      try {
+        const text = await f.text();
+        if (n === pending) load(JSON.parse(text));
+      } catch {
+        if (n === pending) fail();
+      }
+    };
+    get("reset").onclick = reset;
+    get("axis").onchange = (e) => choose(Number(e.target.value));
+    get("actions").onclick = () => show("actions", true);
+    get("state").onclick = () => show("state", true);
+    reset();
+  </script>
+</html>
