@@ -56,7 +56,18 @@ def _summary(r):
     print(
         f"{r['state']['vectors']:,} anchors · {r['discarded_anchors']:,} excluded by drop_last · {r['padded_actions']:,} repeated terminal actions"
     )
+    if missing := r["episodes_without_anchors"]:
+        print(f"Warning · episodes with no training anchors · {missing}")
     for name in ("state", "actions"):
+        if audit := r[name].get("quantile_audit"):
+            for field in ("q01", "q99"):
+                errors = audit[field]["absolute_error"]
+                axis = int(numpy.argmax(errors))
+                empirical = audit[field]["empirical"][axis]
+                print(
+                    f"{name} {field} · max absolute error {errors[axis]:.9g} "
+                    f"on axis {axis} · empirical {empirical:.9g}"
+                )
         counts = r[name]["missing_histogram_counts"]
         lost = [f"{i}={c}" for i, c in enumerate(counts) if c]
         if lost:
@@ -121,6 +132,17 @@ def main(argv=None):
         type=int,
         help="Limit to the first N episode files in v2, for debugging only",
     )
+    parser.add_argument(
+        "--audit-quantiles",
+        action="store_true",
+        help="Report error against empirical q01/q99 on exactly the consumed windows",
+    )
+    parser.add_argument(
+        "--audit-mib",
+        type=int,
+        default=256,
+        help="Limit retained float32 vectors during quantile audit (default 256 MiB)",
+    )
     parser.add_argument("--check", type=Path, help="Existing OpenPI norm_stats.json to compare")
     parser.add_argument(
         "--atol", type=float, default=1e-6, help="Absolute tolerance for --check (default 1e-6)"
@@ -155,6 +177,8 @@ def main(argv=None):
             first_files=a.first_files,
             workers=a.workers,
             estimator=a.estimator,
+            audit_quantiles=a.audit_quantiles,
+            audit_mib=a.audit_mib,
             progress=_progress if sys.stderr.isatty() else None,
         )
         report.update(numpy=numpy.__version__, pyarrow=pyarrow.__version__)

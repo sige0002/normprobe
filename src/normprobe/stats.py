@@ -9,6 +9,23 @@ import numpy as np
 BINS = 5000
 
 
+def _bin_counts(column, edges):
+    """All observations are in bounds. Include the rightmost endpoint."""
+    lo, hi = edges[0], edges[-1]
+    if len(column) < 256 or hi - lo <= abs(lo) * 1e-8:
+        cells = edges.searchsorted(column, side="right") - 1
+        np.minimum(cells, BINS - 1, out=cells)
+    else:
+        # Grid extrema are derived from float32. For a nonconstant axis the
+        # float64 grid resolves the entire span. Correct rounding at bin edges
+        # against the actual linspace values, as in NumPy's uniform histogram.
+        cells = ((column.astype(np.float64) - lo) * (BINS / (hi - lo))).astype(np.intp)
+        np.minimum(cells, BINS - 1, out=cells)
+        cells -= column < edges[cells]
+        cells += (column >= edges[cells + 1]) & (cells < BINS - 1)
+    return np.bincount(cells, minlength=BINS)
+
+
 class Stats:
     def __init__(self, estimator="openpi"):
         if estimator not in ("openpi", "keep-counts"):
@@ -38,7 +55,7 @@ class Stats:
             self.mean += (mean - self.mean) * weight
             self.square += (square - self.square) * weight
         for column, edges, hist in zip(x.T, self.edges, self.hist, strict=True):
-            hist += np.histogram(column, bins=edges)[0]
+            hist += _bin_counts(column, edges)
         self.count += len(x)
 
     def _grid(self, pad):

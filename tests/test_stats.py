@@ -206,3 +206,68 @@ def test_cli(tmp_path: Path, capsys):
     assert main(cmd + ["--first-files", "1", "-o", str(tmp_path / "subset")]) == 2
     dst.write_text('{"x":1,"x":2}')
     assert main(cmd + ["--check", str(dst)]) == 2
+
+
+def test_audit_uses_transformed_padded_inputs(tmp_path):
+    source = build(tmp_path)
+    doc, audit = calculate(source, P, audit_quantiles=True)
+    assert doc == calculate(source, P)[0]
+    assert audit["episodes_without_anchors"] == []
+    actual = audit["actions"]["quantile_audit"]
+    raw = np.array([[0, 10, 20], [10, 20, 20], [20, 20, 20], [30, 40, 40]])
+    ref = np.stack([raw - np.arange(4)[:, None], raw / 10], axis=2).reshape(-1, 2)
+    for field, q in (("q01", 0.01), ("q99", 0.99)):
+        expected = np.quantile(ref, q, axis=0)
+        np.testing.assert_allclose(actual[field]["empirical"], expected)
+        np.testing.assert_allclose(
+            actual[field]["absolute_error"], abs(expected - doc["norm_stats"]["actions"][field])
+        )
+    _, detail = calculate(source, Profile("custom", 1, 3))
+    assert detail["episodes_without_anchors"] == [1]
+
+
+def test_quantile_audit_limits_and_count_loss():
+    from normprobe.audit import QuantileAudit
+
+    probe = QuantileAudit(1)
+    stats = Stats()
+    for lo in (0, 1):
+        x = np.repeat(np.array([lo, lo + 1], np.float32), 16).reshape(-1, 1)
+        stats.update(x)
+        probe.add(x, x[:, None])
+    estimated, diag = stats.finish()
+    assert diag["missing_histogram_counts"] == [16]
+    result = probe.compare("state", estimated)
+    assert result["q01"]["empirical"] == [0.0]
+    assert result["q01"]["absolute_error"] == pytest.approx([0.9996])
+    with pytest.raises(ValueError, match="buffer exceeded"):
+        probe.add(x, np.zeros((262144, 1), np.float32))
+    with pytest.raises(ValueError, match="positive"):
+        QuantileAudit(0)
+
+
+@pytest.mark.parametrize("size", [32, 256, 1600, 25000])
+def test_bin_counts_versus_explicit_numpy_histogram(size):
+    from normprobe.stats import BINS, _bin_counts
+
+    rng = np.random.default_rng(size)
+    for lo, hi in [
+        (0, 1),
+        (-1, 1),
+        (0, 0),
+        (2, 2),
+        (1e5, 1e5),
+        (1e-32, 1e-31),
+        (-1e30, 1e30),
+        (1, 1 + 2**-23),
+        (-1.0, -0.99),
+    ]:
+        lo, hi = (float(np.float32(v)) for v in (lo, hi))
+        for pad in (0, 1e-10):
+            edges = np.linspace(lo - pad, hi + pad, BINS + 1)
+            column = rng.uniform(lo, hi, size).astype(np.float32)
+            column[::2] = rng.choice(edges, len(column[::2])).astype(np.float32).clip(lo, hi)
+            column[:2] = [lo, hi]
+            np.testing.assert_array_equal(
+                _bin_counts(column, edges), np.histogram(column, bins=edges)[0]
+            )

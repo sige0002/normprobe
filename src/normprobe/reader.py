@@ -101,6 +101,7 @@ class Rows:
         self.episodes = 0
         self.frame = -1
         self.last_ts = None
+        self.last_anchor_episode = -1
 
     def __iter__(self):
         p = self.profile
@@ -151,6 +152,10 @@ class Rows:
                 if feature["shape"] != [values.shape[1]] or feature["dtype"] != "float32":
                     raise ValueError(f"Metadata shape or dtype mismatch for {key}")
             p.validate(x.shape[1], y.shape[1])
+            # Last row serving as an anchor in a complete batch so far.
+            end = (self.total + n) // p.batch_size * p.batch_size
+            if end > self.total:
+                self.last_anchor_episode = int(episodes[end - self.total - 1])
             self.total += n
             self.frame = int(frames[-1])
             self.episodes = int(episodes[-1]) + 1

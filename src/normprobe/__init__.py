@@ -9,13 +9,24 @@ __all__ = ["PRESETS", "Hub", "Local", "Profile", "calculate", "differences"]
 
 
 def calculate(
-    source, profile, *, first_files=None, workers=4, estimator="openpi", progress=None
+    source,
+    profile,
+    *,
+    first_files=None,
+    workers=4,
+    estimator="openpi",
+    progress=None,
+    audit_quantiles=False,
+    audit_mib=256,
 ):
     """Return (OpenPI document, audit), preserving the original batch order."""
     from dataclasses import asdict
 
     import numpy as np
 
+    from .audit import QuantileAudit
+
+    audit = QuantileAudit(audit_mib) if audit_quantiles else None
     rows = Rows(source, profile, first_files, workers, progress)
     state, actions = Stats(estimator), Stats(estimator)
     padded = 0
@@ -23,9 +34,14 @@ def calculate(
         for x, y, n in batches(rows, profile):
             state.update(x)
             actions.update(y)
+            if audit is not None:
+                audit.add(x, y)
             padded += n
         s, ds = state.finish()
         a, da = actions.finish()
+    if audit is not None:
+        ds["quantile_audit"] = audit.compare("state", s)
+        da["quantile_audit"] = audit.compare("actions", a)
     report = {
         "profile": asdict(profile),
         "estimator": estimator,
@@ -35,6 +51,7 @@ def calculate(
         "partial": rows.partial,
         "frames": rows.total,
         "episodes": rows.episodes,
+        "episodes_without_anchors": list(range(rows.last_anchor_episode + 1, rows.episodes)),
         "discarded_anchors": rows.total - state.count,
         "padded_actions": padded,
         "state": ds,

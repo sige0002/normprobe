@@ -8,7 +8,39 @@ The [π0 paper](https://arxiv.org/html/2410.24164v1) describes predicting window
 
 [OpenPI PR 1028](https://github.com/Physical-Intelligence/openpi/pull/1028) already skips video decoding. [PR 1100](https://github.com/Physical-Intelligence/openpi/pull/1100) also supports process-level parallelism, so we ran that stronger baseline. [OpenTau](https://github.com/TensorAuto/OpenTau/blob/64544b98711534f14c1ba714672e0c490e589063/src/opentau/datasets/delta_action_stats.py) has column-based delta statistics and aggregation. [GigaBrain](https://github.com/open-gigaai/giga-brain-0/blob/main/scripts/compute_norm_stats_fast.py) also includes fast statistics. The last two are source comparisons. They were not timed. NormProbe focuses on reproducing one pinned OpenPI estimator in batch order and verifying existing files while reading only selected columns from the Hub.
 
-## Local results
+## Numeric-only control
+
+The large gap against the default OpenPI command includes the cost of the training input pipeline, image handling and imports. We isolated that effect on the pinned ALOHA sim v2.1 fixture. [A short, independent program](numeric_control.py) projects just state and action, vectorizes the ALOHA conversion, clips future indices within each of 50 known 400-frame episodes, and calls the **unmodified OpenPI RunningStats** in 625 ordered batches. It skips the other four columns, layout validation and audit diagnostics. It assumes this one fixture. All methods produced exactly the 112 JSON values in [the reference](expected/pi0_aloha_sim.json) on every measured run.
+
+| Method | Process median (min–max) | Median after imports |
+| --- | ---: | ---: |
+| PyArrow + OpenPI RunningStats | 1.821 s (1.794–1.853) | 1.476 s |
+| [Earlier NormProbe](https://github.com/sige0002/normprobe/tree/801359e21499b6e5699e1b7857819df3aa3ba0a2) | 1.807 s (1.794–1.865) | 1.525 s |
+| NormProbe with direct bin counting | 1.404 s (1.388–1.424) | 1.114 s |
+
+[Raw timings](paired.csv) cover six rounds in rotated order after one unmeasured warm-up per method. Jobs ran sequentially in fresh processes on the same Linux aarch64 host with Python 3.11, CPU affinity 12–19, OMP and OpenBLAS threads set to one. Process time includes Python startup and exit. Both timers include Parquet reads and JSON writing. Caches were warm. The optional empirical quantile audit was disabled. The earlier package and control have overlapping times. The new package used 23% less process time than the control in this test. Neither the speed difference nor the rank is a general bound. A custom implementation can also adopt the same binning optimization.
+
+The revised estimator counts short batches via binary search and large ones using arithmetic on the uniform grid with edge corrections. Rebinning still follows the pinned estimator. [Tests](../tests/test_stats.py) include repeated edges, nearly constant axes and both endpoints. The new code also rechecked all five fixture outputs at zero tolerance, including the two prefix datasets, with the empirical audit enabled.
+
+### Pipeline cross-check
+
+In [another run](reference-repeat.csv) of the **full** pinned OpenPI command we got 112/112 matches again, taking 641.66 s wall time. PR 1100 took 32.45 s with one process and 20.08 s with four. Two numbers differed by over 1e-6 from main in the former and 37 in the latter. The three `keep-counts` runs matched the single-process PR exactly. These pipeline measurements include startup, each OpenPI setting ran once, and other workloads shared the machine. Host load and caching varied. Use the paired study for the numeric-only comparison.
+
+### Reproduce the paired trials
+
+After completing the upstream setup below, run from `bench/work`. Substitute available CPU IDs. The paired runner reads this revision from source and imports OpenPI from the pinned checkout. The earlier revision is optional.
+
+```sh
+mkdir previous
+git -C "$PROJECT" archive 801359e21499b6e5699e1b7857819df3aa3ba0a2 src | tar -x -C previous
+PYTHONPATH="$PWD/up/src" ARROW_NUM_THREADS=1 OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 \
+  taskset -c 12-19 python "$PROJECT/bench/paired.py" ds/lerobot/aloha_sim_transfer_cube_human \
+  --previous-src previous/src --rounds 6
+```
+
+The histogram approximation can be substantially wrong even when every stored number agrees. The [two-batch regression](../tests/test_stats.py) streams 16 zeros, 32 ones and 16 twos. The default histogram loses 16 entries and returns q01 = 0.9996. The empirical q01 is zero. `--audit-quantiles` evaluates the discrepancy on the retained vectors without changing the training asset.
+
+## Earlier pipeline results
 
 Linux aarch64, CPU, CPython 3.11.14, NumPy 1.26.4, PyArrow 20.0.0, Torch 2.7.1, JAX 0.5.3, PyAV 17.0.0. Each local time starts in a fresh interpreter just before importing the implementation and ends after writing JSON. Network, installation and Python interpreter startup are excluded. Defaults include two PyTorch loader workers on the main branch. PR 1100 used `--skip-video-decoding`. Its four-process branch internally uses zero loader workers per process.
 

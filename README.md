@@ -7,10 +7,12 @@ Make or check OpenPI's `norm_stats.json` directly from LeRobot Parquet files. Po
 | Task | Observed on the [benchmark inputs](bench) |
 | --- | --- |
 | Calculate statistics on [123 real ALOHA recordings](https://huggingface.co/datasets/physical-intelligence/aloha_pen_uncap_diverse) with embedded images | **4.46 MB** of HTTP response bodies for **72.11 GB** of Parquet. All 36,900 frames read. 1,480 HTTP requests |
-| Reproduce the local [ALOHA transfer cube](https://huggingface.co/datasets/lerobot/aloha_sim_transfer_cube_human) run | **1.32 s** median for 20,000 frames. Pinned OpenPI took 470.11 s. [PR 1100](https://github.com/Physical-Intelligence/openpi/pull/1100) with video decoding skipped and four processes took 18.69 s |
+| Compare like-for-like numeric pipelines on [ALOHA transfer cube](bench/#numeric-only-control) | **1.404 s** vs **1.821 s** for a two-column PyArrow script with OpenPI's RunningStats. Six runs each on 20,000 frames, all 112 values equal |
 | Compare against five official configurations | All **456** scalar values matched exactly on the [tested inputs](bench/expected). Check the [scope of each test](bench) |
 
 These are statistics generation measurements on one CPU host. Timing includes imports. The network result applies to embedded camera columns. With separate MP4 files the Parquet itself can be mostly numeric.
+
+The full OpenPI command also loads the training data pipeline. Its much longer runtime is sensitive to that workload. See the [pipeline cross-check](bench/#pipeline-cross-check) for the default command and the video-skipping PR.
 
 ## Try it on public data
 
@@ -46,6 +48,20 @@ The report lists each differing field, axis, stored value and computed value. A 
 | 2 | Invalid input, incompatible shape, unsupported data, network or output failure |
 
 Output files must be new. Without `-o` nothing is written except an optional `--report`. Warnings describe the dataset or estimator and are independent of comparison status.
+
+## Check the quantiles as well as the file
+
+```sh
+normprobe hf://lerobot/aloha_sim_transfer_cube_human \
+  --revision 6a43d500f101255823a9d2b9dc244eeb01a2cd31 \
+  --profile pi0_aloha_sim --audit-quantiles --report quantiles.json
+```
+
+A file can match [OpenPI](https://github.com/Physical-Intelligence/openpi/blob/215abfb217dbac7d5f1273282331b9b1866c0479/src/openpi/shared/normalize.py) exactly and still have an inaccurate q01 or q99. On this input, action axis 7 has q99 **0.29116123** in the saved file and **0.28685442** by direct linear quantile calculation. The histogram lost 467 counts on that axis. Rebinning also approximates the distribution. These numbers alone say nothing about training quality.
+
+The opt-in audit computes empirical quantiles over the **same transformed vectors** as the estimator, including repeated terminal actions and the effects of dropping the last incomplete batch. It records every axis in `actions.quantile_audit` and `state.quantile_audit`. The expected OpenPI document and the exit status of a successful file comparison stay unchanged. `episodes_without_anchors` identifies entire episodes omitted as starting rows. Future rows in an incomplete batch can still contribute to earlier windows.
+
+`--audit-mib 256` limits retained float32 vectors (about 54.5 MiB here). Budget separately for one concatenated axis, NumPy workspace and the ordinary reader. If the buffer cap is exceeded the audit stops before writing. Without `--audit-quantiles`, only the streaming estimate and diagnostics are computed.
 
 ## Choose the exact input transform
 
